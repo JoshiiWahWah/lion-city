@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lion City 3D: Marina Bay</title>
+<meta name="claude:search" content="A 3D night-time driving preview of Lion City: Singapore's Marina Bay and central business district at true 1:1 scale, built from OpenStreetMap. Drive in the rain past real towers and bridges with traffic driving on the left, race a 3.7 km lap round Marina Bay, and shake off police chases. Keyboard or touch controls.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#120c1c;--ink:#fff4ea;--red:#ef3340;--pink:#ff4f9a;--sun:#ffb347;--teal:#2de2c4}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+a{color:var(--sun)}
+.over{position:fixed;inset:0;display:flex;overflow-y:auto;touch-action:pan-y;padding:16px;background:linear-gradient(180deg,rgba(18,12,28,.35),rgba(18,12,28,.85))}
+.over[hidden]{display:none}
+.card{width:min(620px,92vw);margin:auto;text-align:center}
+h1{font:clamp(52px,10vw,104px)/.95 Anton,Impact,sans-serif;margin:0;letter-spacing:1px;text-shadow:0 6px 0 var(--red)}
+h1 span{color:var(--sun)}
+.sub{font-weight:800;color:var(--pink);margin:10px 0 18px;font-size:18px}
+.lede{font-size:15px;opacity:.9;margin:0 0 18px}
+.btn{background:var(--red);color:#fff;border:0;border-radius:12px;padding:14px 40px;font:28px Anton,Impact,sans-serif;letter-spacing:1px;cursor:pointer;min-height:44px}
+.btn:focus-visible,.ghost:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.ghost{background:rgba(255,255,255,.08);color:var(--ink);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:10px 16px;font:700 15px Figtree,sans-serif;cursor:pointer;min-height:44px;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px;margin:20px 0 0;font-size:14px;text-align:left;opacity:.9}
+.keys b{display:inline-block;min-width:64px;color:var(--sun)}
+.tkeys{display:none;margin-top:18px;font-size:14px;opacity:.9}
+.tkeys b{color:var(--sun)}
+@media (pointer:coarse){.keys{display:none}.tkeys{display:block}}
+.links{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.note{font-size:13px;opacity:.6;margin-top:14px}
+#load{align-items:center;justify-content:center;flex-direction:column;background:var(--bg)}
+#load h1{font-size:clamp(40px,8vw,72px)}
+#loadmsg{margin-top:18px;font-weight:700;opacity:.85}
+#load .links{display:none}
+#load.fail .links{display:flex}
+#hud{position:fixed;inset:0;pointer-events:none}
+#hud[hidden]{display:none}
+.panel{position:absolute;background:rgba(14,8,22,.72);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:8px 12px}
+#tl{top:12px;left:12px;min-width:180px}
+#cash{font:26px/1 Anton,Impact,sans-serif;color:var(--sun);letter-spacing:.5px}
+#stars{font-size:20px;letter-spacing:2px;color:rgba(255,255,255,.3);margin-top:4px}
+#stars.hot{color:var(--sun);animation:pulse .5s infinite alternate}
+@keyframes pulse{to{color:#fff}}
+#hpbar{height:5px;background:rgba(255,255,255,.12);border-radius:3px;margin-top:6px;overflow:hidden}
+#hp{height:100%;width:100%}
+#loc{top:12px;left:50%;transform:translateX(-50%);text-align:center;max-width:46vw}
+#area{font:20px/1.1 Anton,Impact,sans-serif;letter-spacing:.5px}
+#road{font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#spdp{right:12px;bottom:12px;text-align:right}
+#spd{font:44px/1 Anton,Impact,sans-serif}
+#spdp small{display:block;font-weight:700;font-size:12px;opacity:.7}
+#mini{position:absolute;right:12px;top:12px;width:170px;height:170px}
+#banner{position:absolute;left:50%;top:26%;transform:translateX(-50%);text-align:center;font:clamp(36px,7vw,64px)/1 Anton,Impact,sans-serif;color:var(--ink);text-shadow:0 4px 0 var(--red),0 0 24px rgba(0,0,0,.6);width:92vw}
+#banner.bad{color:#fff;text-shadow:0 4px 0 #8a0f18,0 0 24px rgba(0,0,0,.7)}
+#banner small{display:block;font:700 18px Figtree,sans-serif;margin-top:10px;text-shadow:0 2px 6px rgba(0,0,0,.9)}
+#race{position:absolute;left:50%;top:76px;transform:translateX(-50%);font:22px/1 Anton,Impact,sans-serif;color:var(--sun);background:rgba(14,8,22,.72);padding:8px 14px;border-radius:10px;white-space:nowrap}
+#race[hidden],#banner[hidden]{display:none}
+#credit{position:fixed;right:8px;bottom:4px;font-size:11px;opacity:.75;z-index:5;pointer-events:auto;text-shadow:0 1px 3px #000}
+#credit a{color:var(--ink)}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .5s}
+#fade.on{opacity:.85}
+#pause .card{background:rgba(14,8,22,.88);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:22px}
+#pause h2{font:40px/1 Anton,Impact,sans-serif;margin:0 0 16px}
+#pause .col{display:flex;flex-direction:column;gap:10px;align-items:stretch;max-width:320px;margin:0 auto}
+#touch{position:fixed;inset:0;pointer-events:none}
+#touch[hidden]{display:none}
+#steerzone{position:absolute;left:0;bottom:0;width:48%;height:65%;pointer-events:auto;touch-action:none}
+#steerknob{position:absolute;left:90px;top:calc(100% - 100px);width:130px;height:56px;margin:-28px 0 0 -65px;border-radius:28px;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);opacity:.45;pointer-events:none}
+#steerknob.on{opacity:1}
+#steerknob i{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(255,244,234,.85)}
+.tb{position:absolute;pointer-events:auto;touch-action:none;border:0;border-radius:50%;color:#120c1c;font:800 14px Figtree,sans-serif;background:rgba(255,244,234,.85);box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.tb.down{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35);background:#fff}
+#tGas{right:20px;bottom:96px;width:86px;height:86px;background:var(--sun)}
+#tBrake{right:116px;bottom:40px;width:70px;height:70px}
+#tDrift{right:24px;bottom:16px;width:62px;height:62px;font-size:12px}
+#tPause{top:12px;right:194px;width:44px;height:44px;border-radius:10px}
+#tCam{top:64px;right:194px;width:44px;height:44px;border-radius:10px;font-size:12px}
+@media (pointer:coarse){#spdp{right:auto;left:12px;bottom:auto;top:118px;padding:6px 10px}#spd{font-size:30px}#loc{top:186px;left:12px;bottom:auto;transform:none;text-align:left;max-width:44vw;padding:4px 8px}}
+@media (max-width:700px),(max-height:500px){
+  #mini{width:118px;height:118px}#tPause,#tCam{right:140px}#tl{min-width:0}#cash{font-size:20px}#stars{font-size:15px}
+  #area{font-size:15px}#road{font-size:11px}#race{top:auto;bottom:62px;font-size:17px}
+}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Lion City 3D game view"></canvas>
+<div id="fade"></div>
+<div id="hud" hidden>
+  <div class="panel" id="tl"><div id="cash">$0</div><div id="stars" aria-label="police heat">☆☆☆☆☆</div><div id="hpbar"><div id="hp"></div></div></div>
+  <div class="panel" id="loc"><div id="area"></div><div id="road"></div></div>
+  <canvas id="mini" width="180" height="180" aria-label="minimap"></canvas>
+  <div class="panel" id="spdp"><span id="spd">0</span><small>km/h</small></div>
+  <div id="race" hidden></div>
+  <div id="banner" hidden></div>
+</div>
+<div id="touch" hidden>
+  <div id="steerzone"></div><div id="steerknob"><i></i></div>
+  <button class="tb" id="tGas" aria-label="accelerate">GAS</button>
+  <button class="tb" id="tBrake" aria-label="brake or reverse">BRAKE</button>
+  <button class="tb" id="tDrift" aria-label="handbrake">DRIFT</button>
+  <button class="tb" id="tPause" aria-label="pause">II</button>
+  <button class="tb" id="tCam" aria-label="change camera">CAM</button>
+</div>
+<div class="over" id="load">
+  <h1>LION CITY <span>3D</span></h1>
+  <div id="loadmsg" role="status">Loading the city…</div>
+  <div class="links"><a class="ghost" href="../index.html">Play the 2D game instead</a></div>
+</div>
+<div class="over" id="title" hidden>
+  <div class="card">
+    <h1>LION CITY <span>3D</span></h1>
+    <div class="sub">Marina Bay + CBD · real streets at 1:1 scale</div>
+    <p class="lede">A first look at the 3D version: about 3.8 × 3.5 km of Singapore's city centre, built from OpenStreetMap, at blue hour in the rain. Drive, race the bay, and shake off the police. Story mode and jobs are in the 2D game for now.</p>
+    <button class="btn" id="go">DRIVE</button>
+    <div class="keys">
+      <div><b>W / ↑</b> accelerate</div>
+      <div><b>S / ↓</b> brake, reverse</div>
+      <div><b>A D / ← →</b> steer</div>
+      <div><b>Space</b> handbrake drift</div>
+      <div><b>C</b> camera</div>
+      <div><b>R</b> back on the road</div>
+      <div><b>H</b> horn</div>
+      <div><b>M</b> mute</div>
+      <div><b>P / Esc</b> pause</div>
+    </div>
+    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. Turn your phone sideways for the best view.</div>
+    <div class="links"><a class="ghost" href="../index.html">← Play the full 2D game</a></div>
+    <div class="note">Graphics quality is set for this device; switch it in the pause menu. Best time and cash save in this browser only.</div>
+  </div>
+</div>
+<div class="over" id="pause" hidden>
+  <div class="card">
+    <h2>PAUSED</h2>
+    <div class="col">
+      <button class="btn" id="resume">RESUME</button>
+      <button class="ghost" id="qual"></button>
+      <button class="ghost" id="snd"></button>
+      <a class="ghost" href="../index.html">Switch to the 2D game</a>
+    </div>
+  </div>
+</div>
+<div id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
+<script>setTimeout(() => { const l = document.getElementById('load'); if (!l.hidden && !l.classList.contains('fail')) { document.getElementById('loadmsg').textContent = 'Still loading. If it never finishes, check your connection, or play the 2D game.'; l.classList.add('fail'); } }, 30000);</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

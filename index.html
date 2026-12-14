@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Lion City</title>
-<meta name="claude:search" content="A top-down open-world driving and police-chase game set in a rainy, neon-lit Singapore. Drive from HDB estates and shophouse streets to an airport, a container port, bungalows and an island beach; run eight jobs such as taxi fares, deliveries, races, a car boost and a bubble gum run, or drive a ride-hailing shift; signal your lane changes, keep out of bus lanes, pay ERP and speed-camera fines; eat at hawker centres, ride the MRT, queue at the bank, renew your COE, report snatch thieves and spend a day at a theme park; shake off the police. Story mode follows Cheng, raised by Grandma and pulled into a Hong Kong triad family's business, through five chapters against two street gangs. Plays with a keyboard or with on-screen thumbstick controls on phones. Drawn in 2.5D with day-night lighting and tropical rain.">
+<meta name="claude:search" content="A top-down open-world driving and police-chase game set in a rainy, neon-lit Singapore. Drive from HDB estates and shophouse streets to an airport, a container port, bungalows and an island beach; run eight jobs such as taxi fares, deliveries, races, a car boost and a bubble gum run, or drive a ride-hailing shift; signal your lane changes, keep out of bus lanes, pay ERP and speed-camera fines; eat at hawker centres, ride the MRT, queue at the bank, renew your COE, report snatch thieves and spend a day at a theme park; shake off the police. Story mode follows Cheng, raised by Grandma and pulled into a Hong Kong triad family's business, through five chapters against two street gangs. Plays with a keyboard or with on-screen thumbstick controls on phones. Drawn in 2.5D with day-night lighting and tropical rain, with a separate 3D preview of Marina Bay at real scale.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -76,6 +76,13 @@ h1{font:clamp(56px,11vw,112px)/.95 Anton,Impact,sans-serif;margin:0;letter-spaci
 .castgrid figure{margin:0}
 .castgrid canvas{display:block;width:100%;aspect-ratio:1;background:rgba(255,255,255,.05);border-radius:8px}
 .castgrid figcaption{font-size:10px;font-weight:700;opacity:.8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.view{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0 0 18px}
+.view button{background:rgba(255,255,255,.06);border:2px solid rgba(255,255,255,.16);color:var(--ink);border-radius:12px;padding:10px;cursor:pointer;font:700 15px Figtree,sans-serif;min-height:44px}
+.view button b{display:block;font:24px/1 Anton,Impact,sans-serif;letter-spacing:1px}
+.view button small{display:block;font-weight:500;font-size:12px;opacity:.75;margin-top:4px}
+.view button[aria-checked=true]{border-color:var(--teal);background:rgba(45,226,196,.12)}
+.view button:disabled{opacity:.45;cursor:not-allowed}
+.view button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 #go{background:var(--red);color:#fff;border:0;border-radius:12px;padding:14px 40px;font:28px Anton,Impact,sans-serif;letter-spacing:1px;cursor:pointer;min-height:44px}
 #go:focus-visible,.chars button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px;margin-top:20px;font-size:14px;text-align:left;opacity:.9}
@@ -186,6 +193,10 @@ body.touch .tkeys{display:block}
       <h1>LION CITY</h1>
       <div class="sub">Blue hour. Wet roads. Heat on your tail.</div>
       <div class="chars" id="chars"></div>
+      <div class="view" id="view" role="radiogroup" aria-label="Graphics style">
+        <button type="button" role="radio" data-v="2d" aria-checked="true"><b>2D</b><small>Full game · any device</small></button>
+        <button type="button" role="radio" data-v="3d" aria-checked="false"><b>3D</b><small>Marina Bay preview · newer devices</small></button>
+      </div>
       <button id="go">PLAY</button>
       <div class="bio" id="bio"></div>
       <div class="cast"><h2>Storyline cast</h2><div class="castgrid" id="cast"></div></div>
