@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { segDist, wallContacts, rand } from './city.js';
 import { paint, merge } from './car.js';
 
-const CELL = 25, VC = 3, key = (ix, iz) => ix * 100003 + iz;
+const CELL = 25, VC = 3, EXTRAS = 12, key = (ix, iz) => ix * 100003 + iz;
 const SAYS = ['Walao!', 'Aiyo!', 'Oi!', 'Siao ah?!', 'Wah lau eh!', 'Eh, watch it!', 'Alamak!'];
 const SKIN = ['#f1c8a5', '#e8b48f', '#d9a07a', '#c68a62', '#a8714c', '#8a5a3c', '#6e4630'];
 const HAIR = ['#141012', '#141012', '#1c1612', '#2a1e16', '#3b2a1e', '#6a4a2e', '#b8b4b0'];
@@ -108,7 +108,9 @@ function carLocal(car, x, z) { const dx = x - car.x, dz = z - car.z, c = Math.co
 // ------------------------------------------------------------------ pedestrians
 export class People {
   constructor(C, scene, max, camera) {
-    Object.assign(this, { C, scene, max, camera, net: pathNet(C), list: [], cand: [], candT: 0, says: [] });
+    // extras: story people (Ah Ma, Wing, your friends) who stand where they are put, drawn with everyone else
+    Object.assign(this, { C, scene, max, camera, net: pathNet(C), list: [], extras: [], cand: [], candT: 0, says: [] });
+    const cap = max + EXTRAS;
     const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75 });
     const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 });
     const umbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, side: THREE.DoubleSide, envMapIntensity: 1.2 });
@@ -117,8 +119,8 @@ export class People {
       m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m;
     };
     this.m = {
-      torso: im(torsoGeo(), clothMat, max), legs: im(legGeo(), clothMat, max * 2), arms: im(armGeo(), skinMat, max * 2),
-      head: im(headGeo(), skinMat, max), hair: im(hairGeo(), clothMat, max), long: im(longHairGeo(), clothMat, max), umb: im(umbGeo(), umbMat, max),
+      torso: im(torsoGeo(), clothMat, cap), legs: im(legGeo(), clothMat, cap * 2), arms: im(armGeo(), skinMat, cap * 2),
+      head: im(headGeo(), skinMat, cap), hair: im(hairGeo(), clothMat, cap), long: im(longHairGeo(), clothMat, cap), umb: im(umbGeo(), umbMat, cap),
     };
     this.col = new THREE.Color();
   }
@@ -159,11 +161,11 @@ export class People {
     const s = Math.hypot(vx, vz) || 1; p.a = Math.atan2(-vz, -vx); p.vx = vx / s * Math.min(6, impact * .5); p.vz = vz / s * Math.min(6, impact * .5);
     this.say(p, pick(SAYS));
   }
-  // a carjacked driver: out of the car and away, shouting
-  driverOut(car, text) {
+  // a carjacked driver (or a story one, in `look`'s colours): out of the car and away, shouting
+  driverOut(car, text, look = {}) {
     const s = Math.sin(car.a), c = Math.cos(car.a), x = car.x - s * 1.6, z = car.z + c * 1.6;
     const p = { x, z, a: car.a, pi: 0, seg: 0, dir: 1, tv: 1, lo: 0, v: 1.3, sp: 0, state: 'walk', timer: 0, phase: 0, fall: 0, wait: 0, vx: 0, vz: 0,
-      skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT), pants: pick(PANTS), long: false, umb: null };
+      skin: look.skin || pick(SKIN), hair: look.hair || pick(HAIR), shirt: look.shirt || pick(SHIRT), pants: look.pants || pick(PANTS), long: !!look.long, umb: null };
     this.list.push(p); this.flee(p, car.x, car.z, 4); this.say(p, text);
     if (this.list.length > this.max) this.list.splice(0, 1);
   }
@@ -270,7 +272,7 @@ export class People {
   draw() {
     const m = this.m, C = this.C, net = this.net, col = this.col;
     let i = 0;
-    for (const p of this.list) {
+    for (const p of this.extras.length ? this.list.concat(this.extras.slice(0, EXTRAS)) : this.list) {
       const y = p.state === 'walk' || p.state === 'wait' ? (p.cross ? .2 : net.paths[p.pi].br ? .17 : .09) : groundY(C, net, p.x, p.z);
       const R = rootMatrix(p.x, y, p.z, p.a, p.fall), sw = Math.sin(p.phase) * Math.min(.75, .25 + p.sp * .14);
       m.torso.setMatrixAt(i, mtx.multiplyMatrices(R, local(0, .88, 0)));
@@ -296,7 +298,7 @@ export class People {
     }
   }
   // the people currently saying something, nearest first
-  speakers(x, z, n) { return this.list.filter(p => p.sayT > 0).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, n); }
+  speakers(x, z, n) { return this.list.concat(this.extras).filter(p => p.sayT > 0).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, n); }
 }
 
 // ------------------------------------------------------------------ Cheng on foot, in the 2D game's outfits

@@ -49,5 +49,13 @@ export class Sound {
       this.hornG.connect(this.master);
     } else if (!on && this.hornO) { for (const o of this.hornO) o.stop(); this.hornO = null; }
   }
+  tone(f, dur, type = 'sine', vol = .15, delay = 0) {
+    if (!this.ctx) return;
+    const c = this.ctx, o = c.createOscillator(), g = c.createGain(), t = c.currentTime + delay;
+    o.type = type; o.frequency.value = f; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur + .02);
+  }
+  chime() { this.tone(880, .15, 'triangle', .1); } // a job or chapter starts
+  cash() { [660, 880, 1320].forEach((f, i) => this.tone(f, .18, 'triangle', .12, i * .07)); } // the 2D game's pay-day jingle
   setMuted(m) { this.muted = m; if (this.master) this.master.gain.value = m ? 0 : .55; }
 }

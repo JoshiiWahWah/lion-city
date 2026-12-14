@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Lion City 3D: Marina Bay</title>
-<meta name="claude:search" content="A 3D night-time preview of Lion City: Singapore's Marina Bay and central business district at true 1:1 scale, built from OpenStreetMap. Drive in the rain past real towers and bridges with traffic driving on the left, get out and walk among pedestrians on real footpaths, race a 3.7 km lap round Marina Bay, and shake off police chases. Keyboard or touch controls.">
+<title>Lion City 3D</title>
+<meta name="claude:search" content="Lion City in 3D: central Singapore from Toa Payoh to Marina Bay at true 1:1 scale, built from OpenStreetMap. Play story mode Act 1 as Cheng (Ah Ma, Cousin Wing and the Salakau and Sakongsa gangs) at the real places, run jobs (food delivery, a bag snatch, a gum run, a durian run, ride-hailing and a 3.7 km race round Marina Bay), get out and walk among pedestrians, and shake off police chases. Keyboard or touch controls.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -64,6 +64,7 @@ h1 span{color:var(--sun)}
 #pause .card{background:rgba(14,8,22,.88);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:22px}
 #pause h2{font:40px/1 Anton,Impact,sans-serif;margin:0 0 16px}
 #pause .col{display:flex;flex-direction:column;gap:10px;align-items:stretch;max-width:320px;margin:0 auto}
+@media (max-height:480px){#pause .card{padding:12px 16px}#pause h2{font-size:28px;margin-bottom:10px}#pause .col{display:grid;grid-template-columns:1fr 1fr;max-width:560px;gap:8px}#pause .col .btn{grid-column:span 2;padding:8px}}
 #touch{position:fixed;inset:0;pointer-events:none}
 #touch[hidden]{display:none}
 #steerzone{position:absolute;left:0;bottom:0;width:48%;height:65%;pointer-events:auto;touch-action:none}
@@ -86,6 +87,25 @@ h1 span{color:var(--sun)}
 #hint[hidden]{display:none}
 .say{position:absolute;transform:translate(-50%,-100%);background:rgba(255,244,234,.94);color:#120c1c;font:800 14px Figtree,sans-serif;padding:4px 9px;border-radius:10px;white-space:nowrap}
 .say[hidden]{display:none}
+#info{position:absolute;left:50%;top:118px;transform:translateX(-50%);width:min(600px,56vw);display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+#obj{background:rgba(14,8,22,.72);border:1px solid rgba(224,92,255,.45);border-radius:10px;padding:6px 12px;font-weight:700;font-size:14px}
+#obj:empty,#info[hidden]{display:none}
+#feed{display:flex;flex-direction:column;align-items:center;gap:4px}
+#feed div{background:rgba(14,8,22,.62);border-radius:8px;padding:3px 10px;font-size:13px;font-weight:700;transition:opacity .6s}
+#dlg{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;padding:14px;z-index:6;pointer-events:none}
+#dlg[hidden]{display:none}
+.dcard{pointer-events:auto;width:min(720px,96vw);display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:center;background:rgba(14,8,22,.94);border:1px solid rgba(224,92,255,.55);border-radius:14px;padding:12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+#dlgI{width:96px;height:96px;border-radius:10px;background:#241a33;grid-row:span 2}
+#dlgI[hidden]{display:none}
+#dlgN{font:21px Anton,Impact,sans-serif;letter-spacing:.5px;color:#e05cff}
+#dlgT{margin:4px 0 0;font-size:16px}
+#dlgB{grid-column:2;justify-self:end;padding:8px 26px;font-size:20px}
+#map{position:fixed;inset:0;background:rgba(10,8,16,.94);z-index:7}
+#map[hidden]{display:none}
+#bigmap{width:100%;height:100%;display:block}
+.maptip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-weight:700;font-size:14px;opacity:.8;white-space:nowrap}
+@media (pointer:coarse){#mini{pointer-events:auto}#info{left:12px;top:240px;transform:none;width:44vw;align-items:flex-start;text-align:left}#feed{align-items:flex-start}#dlgI{width:72px;height:72px}#dlgT{font-size:15px}}
+@media (pointer:coarse) and (orientation:landscape){#info{left:50%;top:8px;transform:translateX(-50%);width:min(44vw,360px);align-items:center;text-align:center}#feed{align-items:center}#obj{font-size:13px;padding:5px 10px}#feed div{font-size:12px}#banner{width:46vw}#banner small{font-size:14px}}
 @media (pointer:coarse){#spdp{right:auto;left:12px;bottom:auto;top:118px;padding:6px 10px}#spd{font-size:30px}#loc{top:186px;left:12px;bottom:auto;transform:none;text-align:left;max-width:44vw;padding:4px 8px}}
 @media (max-width:700px),(max-height:500px){
   #mini{width:118px;height:118px}#tPause,#tCam{right:140px}#tl{min-width:0}#cash{font-size:20px}#stars{font-size:15px}
@@ -104,7 +124,10 @@ h1 span{color:var(--sun)}
   <div id="race" hidden></div>
   <div id="banner" hidden></div>
   <div id="hint" hidden></div>
+  <div id="info"><div id="obj"></div><div id="feed" aria-live="polite"></div></div>
 </div>
+<div id="dlg" hidden><div class="dcard" role="dialog" aria-labelledby="dlgN"><img id="dlgI" alt="" width="96" height="96"><div><b id="dlgN"></b><p id="dlgT"></p></div><button class="btn" id="dlgB">Next</button></div></div>
+<div id="map" hidden><canvas id="bigmap" aria-label="map of the city"></canvas><div class="maptip"></div></div>
 <div id="touch" hidden>
   <div id="steerzone"></div><div id="steerknob"><i></i></div>
   <button class="tb" id="tGas" aria-label="accelerate">GAS</button>
@@ -122,8 +145,8 @@ h1 span{color:var(--sun)}
 <div class="over" id="title" hidden>
   <div class="card">
     <h1>LION CITY <span>3D</span></h1>
-    <div class="sub">Marina Bay + CBD · real streets at 1:1 scale</div>
-    <p class="lede">A first look at the 3D version: about 3.8 × 3.5 km of Singapore's city centre, built from OpenStreetMap, at blue hour in the rain. Drive, race the bay, get out and walk among the crowds, and shake off the police. Story mode and jobs are in the 2D game for now.</p>
+    <div class="sub">Toa Payoh to Marina Bay · real streets at 1:1 scale</div>
+    <p class="lede">About 7.5 × 8.4 km of central Singapore, from Toa Payoh down to Marina Bay, built from OpenStreetMap, at blue hour in the rain. Play story mode Act 1 at the real places: Ah Ma's block in Toa Payoh, Cousin Wing's salons on Geylang Road and Orchard Road, Bugis MRT and Marina Bay. Or run jobs, race the bay, walk among the crowds and shake off the police. Your progress saves in this browser.</p>
     <button class="btn" id="go">DRIVE</button>
     <div class="keys">
       <div><b>W / ↑</b> accelerate</div>
@@ -137,10 +160,13 @@ h1 span{color:var(--sun)}
       <div><b>H</b> horn</div>
       <div><b>M</b> mute</div>
       <div><b>P / Esc</b> pause</div>
+      <div><b>Tab</b> map</div>
+      <div><b>L</b> LiftLah, own car</div>
+      <div><b>Enter</b> next line</div>
     </div>
-    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. Turn your phone sideways for the best view.</div>
+    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. Tap the <b>minimap</b> for the full map; <b>LiftLah</b> is in the pause menu. Turn your phone sideways for the best view.</div>
     <div class="links"><a class="ghost" href="../index.html">← Play the full 2D game</a></div>
-    <div class="note">Graphics quality is set for this device; switch it in the pause menu. Best time and cash save in this browser only.</div>
+    <div class="note">Graphics quality is set for this device; switch it in the pause menu. Story progress, best time and cash save in this browser only.</div>
   </div>
 </div>
 <div class="over" id="pause" hidden>
@@ -148,6 +174,8 @@ h1 span{color:var(--sun)}
     <h2>PAUSED</h2>
     <div class="col">
       <button class="btn" id="resume">RESUME</button>
+      <button class="ghost" id="mapBtn">Map</button>
+      <button class="ghost" id="gigBtn"></button>
       <button class="ghost" id="qual"></button>
       <button class="ghost" id="snd"></button>
       <a class="ghost" href="../index.html">Switch to the 2D game</a>

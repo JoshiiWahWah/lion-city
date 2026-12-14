@@ -450,7 +450,7 @@ function startGame() {
     c.width = c.height = 128; c.setAttribute('role', 'img'); c.setAttribute('aria-label', ch.name); drawBust(c, ch);
     n.textContent = ch.name; f.append(c, n); $('cast').append(f);
   }
-  // 2D (the full game, any device) or 3D (the Marina Bay preview in 3d/, needs WebGL 2); remembered in this browser
+  // 2D (the full game, any device) or 3D (central Singapore with story Act 1 and jobs, in 3d/, needs WebGL 2); remembered in this browser
   let view = '2d'; try { if (localStorage.getItem('lioncity.view') === '3d') view = '3d'; } catch (e) { }
   const vbtn = [...$('view').children], gl2 = !!document.createElement('canvas').getContext('webgl2');
   if (!gl2) { view = '2d'; vbtn[1].disabled = true; vbtn[1].querySelector('small').textContent = 'Needs WebGL 2: not on this device'; }

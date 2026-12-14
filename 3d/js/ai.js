@@ -124,7 +124,9 @@ export class Traffic {
   clear() { for (const t of this.list) t.car.dispose(this.scene); this.list = []; }
 }
 
-// police that chase the player through the street network (they ignore one-way signs)
+// police that chase the player through the street network (they ignore one-way signs). The story's gang cars use this too:
+// an entry with keep is never left behind however far away it gets, and one with a goal ({x, z}) runs there instead of chasing
+// you, keeping to one-way streets where it can and to vmax (m/s)
 export class Police {
   constructor(C, scene, max) { Object.assign(this, { C, scene, max, list: [] }); }
   spawnNear(px, pz, spawnEdges) {
@@ -142,14 +144,35 @@ export class Police {
   update(dt, player, heat) {
     const C = this.C;
     for (const c of this.list) {
-      const car = c.car, dx = player.x - car.x, dz = player.z - car.z, dist = Math.hypot(dx, dz);
-      if (!c.active || heat === 0) { c.active = false; car.throttle = 0; car.brake = 1; car.steer = 0; car.step(dt, C, true); continue; }
-      let tx = player.x + player.vx * Math.min(1, dist / 40), tz = player.z + player.vz * Math.min(1, dist / 40);
-      if (dist > 70) {
+      const car = c.car, T = c.goal || player, dist = Math.hypot(T.x - car.x, T.z - car.z);
+      if (!c.active || heat === 0) { // stand down: brake to a stop and stay there (braking when stopped would reverse)
+        c.active = false; car.throttle = 0; car.brake = car.fwd > .5 ? 1 : 0; car.steer = 0; car.parked = true; car.step(dt, C, true); continue;
+      }
+      car.parked = false;
+      let tx = T.x + (T.vx || 0) * Math.min(1, dist / 40), tz = T.z + (T.vz || 0) * Math.min(1, dist / 40);
+      if (c.goal) {
+        // a car running somewhere plans once, from the junction ahead of it, and keeps to that route (re-planning every few seconds
+        // from the nearest junction flipped it between carriageways and sent it in circles); it re-plans only when knocked off it
+        c.replan -= dt;
+        const off = c.pts && c.wi > 0 ? segDist(car.x, car.z, c.pts[c.wi - 1][0], c.pts[c.wi - 1][1], c.pts[c.wi][0], c.pts[c.wi][1]).d : 0;
+        if (!c.pts || (off > 30 && c.replan <= 0)) {
+          c.replan = 3;
+          const { node, lead } = aheadNode(C, car), to = c.goal.node ?? nearestNode(C, T.x, T.z);
+          const r = route(C, node, to, true, 40000) || route(C, node, to, false, 40000);
+          c.pts = lead.slice(); c.wi = 0;
+          if (r) for (const { e, d } of r) { const P = C.edges[e].pts; for (const q of d > 0 ? P : P.slice().reverse()) c.pts.push(q); }
+          if (!c.pts.length) c.pts = null;
+        }
+        if (c.pts) {
+          while (c.wi < c.pts.length - 1 && Math.hypot(c.pts[c.wi][0] - car.x, c.pts[c.wi][1] - car.z) < 12) c.wi++;
+          [tx, tz] = c.pts[c.wi];
+        }
+      } else if (dist > 70) {
         c.replan -= dt;
         if (c.replan <= 0 || !c.pts) {
           c.replan = 1.5;
-          const r = route(C, nearestNode(C, car.x, car.z), nearestNode(C, player.x, player.z), false, 20000);
+          const from = nearestNode(C, car.x, car.z), to = nearestNode(C, T.x, T.z);
+          const r = route(C, from, to, false, 20000);
           c.pts = null;
           if (r && r.length) {
             c.pts = [];
@@ -167,7 +190,7 @@ export class Police {
       }
       const diff = wrap(Math.atan2(tz - car.z, tx - car.x) - car.a), fwd = car.fwd;
       // close in, then match the player's speed and stop a car length away to box them in, rather than shoving them along
-      const vt = dist < 16 ? Math.max(0, player.speed + (dist - 7) * 1.2) : 8 + 34 * Math.max(0, 1 - Math.abs(diff) / 1.1);
+      const vt = Math.min(c.vmax || 99, dist < 16 && !c.goal ? Math.max(0, player.speed + (dist - 7) * 1.2) : 8 + 34 * Math.max(0, 1 - Math.abs(diff) / 1.1));
       if (c.revT > 0) { c.revT -= dt; car.throttle = 0; car.brake = 1; car.steer = -Math.sign(diff); }
       else {
         car.steer = clamp(diff * 2.4, -1, 1); car.throttle = fwd < vt ? 1 : 0; car.brake = fwd > vt + (dist < 16 ? 1 : 4) ? 1 : 0;
@@ -179,12 +202,20 @@ export class Police {
       if (C.inWater(car.x, car.z)) c.sunk = true;
     }
     this.list = this.list.filter(c => {
-      const far = Math.hypot(c.car.x - player.x, c.car.z - player.z) > (c.active ? 700 : 260);
+      const far = !c.keep && Math.hypot(c.car.x - player.x, c.car.z - player.z) > (c.active ? 700 : 260);
       if (far || c.sunk) c.car.dispose(this.scene);
       return !far && !c.sunk;
     });
   }
   clear() { for (const c of this.list) c.car.dispose(this.scene); this.list = []; }
+}
+
+// the junction a car is driving towards, and the road points between it and there
+function aheadNode(C, car) {
+  const r = C.roadAt(car.x, car.z, 4);
+  if (!r) return { node: nearestNode(C, car.x, car.z), lead: [] };
+  const E = C.edges[r.e], P = E.pts, [ax, az] = P[r.seg], [bx, bz] = P[r.seg + 1];
+  return (bx - ax) * Math.cos(car.a) + (bz - az) * Math.sin(car.a) >= 0 ? { node: E.b, lead: P.slice(r.seg + 1) } : { node: E.a, lead: P.slice(0, r.seg + 1).reverse() };
 }
 
 // how much faster A was closing on B than B on A, before they touched: over 0 means A did the hitting

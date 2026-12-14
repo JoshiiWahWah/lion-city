@@ -1,4 +1,4 @@
-// Lion City 3D: Marina Bay + CBD at true scale. Drive, race the bay, shake the police.
+// Lion City 3D: central Singapore, Toa Payoh to Marina Bay, at true scale. Story mode, jobs, the bay race, the police.
 import * as THREE from 'three';
 import { loadCity, buildCityMeshes, edgePose, route, segDist, glowTexture, wallContacts } from './city.js';
 import { setupFx } from './fx.js';
@@ -7,6 +7,7 @@ import { Traffic, Police, collideAll } from './ai.js';
 import { Hud, setupTouch } from './hud.js';
 import { Sound } from './sound.js';
 import { People, Walker } from './people.js';
+import { Missions } from './missions.js';
 
 const $ = id => document.getElementById(id);
 const SAVE = 'lioncity3d.v1';
@@ -17,20 +18,24 @@ const Q = {
   high: { mirror: 1024, rain: 9000, trees: 2600, traffic: 55, police: 6, peds: 240, pr: Math.min(devicePixelRatio, 2), samples: 4, far: 3200 },
   low: { mirror: 0, rain: 3000, trees: 900, traffic: 26, police: 4, peds: 100, pr: Math.min(devicePixelRatio, 1.25), samples: 0, far: 2000 },
 }[quality];
-const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false };
+const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false,
+  story: Math.max(0, Math.min(5, Math.floor(Number(saved.story) || 0))), done: saved.done && typeof saved.done === 'object' ? saved.done : {}, dlg: false, map: false }; // story: chapters finished
 // which Cheng: the 2D game's saved pick (0 male, 1 female)
 const look = (() => { try { const c = JSON.parse(localStorage.getItem('lioncity.v1')).char; return c === 1 ? 1 : 0; } catch { return 0; } })();
-const save = (pick = saved.qualityPick) => localStorage.setItem(SAVE, JSON.stringify({ qualityPick: pick, cash: Math.floor(G.cash), best: G.best, muted: G.muted }));
+const save = (pick = saved.qualityPick) => localStorage.setItem(SAVE, JSON.stringify({ qualityPick: pick, cash: Math.floor(G.cash), best: G.best, muted: G.muted, story: G.story, done: G.done }));
 
 // ------------------------------------------------------------------ boot
 const canvas = $('c');
 if (!canvas.getContext('webgl2')) {
-  $('loadmsg').textContent = "This device or browser can't run the 3D preview (no WebGL 2).";
+  $('loadmsg').textContent = "This device or browser can't run the 3D version (no WebGL 2).";
   $('load').classList.add('fail');
   throw new Error('no webgl2');
 }
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Q.pr); renderer.setSize(innerWidth, innerHeight);
+// the city's vertex data is dropped once it is on the GPU (city.js), so a lost GPU context can't be rebuilt in place: save, then reload
+canvas.addEventListener('webglcontextlost', () => save());
+canvas.addEventListener('webglcontextrestored', () => location.reload());
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, .3, Q.far);
 const sound = new Sound(); sound.setMuted(G.muted);
@@ -50,15 +55,16 @@ async function fetchMap(url) {
 }
 const frameWait = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
-let C, fx, hud, traffic, police, player, city, headlight, race, people, walker;
+let C, fx, hud, traffic, police, player, city, headlight, race, people, walker, missions;
 let parked = []; // cars the player got out of and left behind
 const focus = () => G.foot ? walker : player; // whoever the camera, traffic and police follow
 window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return player; }, get race() { return race; }, get traffic() { return traffic; }, get police() { return police; },
-  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, addHeat: (n, w) => addHeat(n, w), toggleFoot: () => toggleFoot() }; // handle for testing in the console
+  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, get missions() { return missions; }, get hud() { return hud; },
+  addHeat: (n, w) => addHeat(n, w), toggleFoot: () => toggleFoot() }; // handle for testing in the console
 (async () => {
   try {
-    const data = await fetchMap('data/marina-cbd.json');
-    $('loadmsg').textContent = 'Building Marina Bay…'; await frameWait();
+    const data = await fetchMap('data/lion-city.json');
+    $('loadmsg').textContent = 'Building the city…'; await frameWait();
     C = loadCity(data);
     city = buildCityMeshes(C, scene, Q);
     fx = setupFx(renderer, scene, camera, C, Q);
@@ -71,6 +77,9 @@ window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return p
     people = new People(C, scene, Q.peds, camera);
     walker = new Walker(scene, look);
     race = setupRace();
+    missions = new Missions({ C, scene, people, traffic, hud, sound, G, look, touch, ownCar: player, api: {
+      player: () => player, focus, cars: () => allCars(), addHeat: (n, why) => addHeat(n, why), park: car => { parked.push(car); trimParked(); },
+      raceOn: () => !!(race && race.on), save: () => save() } });
     spawnAtStart();
     for (let i = 0; i < Q.traffic; i++) traffic.spawn(player.x, player.z, i % 10 === 9);
     people.fill(player.x, player.z);
@@ -107,8 +116,8 @@ function placeOnRoad(car, pref) { // put the car back on the nearest road, facin
   else if (pref) ({ x, z, a } = pref);
   car.place(x, z, a);
 }
-function spawnAtStart() {
-  const p = poseOn(1.2868, 103.8538, 200, 'Fullerton Road'), q = edgePose(C, p.ei, Math.max(0, p.s - 30), p.dir, 0);
+function spawnAtStart() { // parked up the road from Ah Ma's block in Toa Payoh, where the story starts
+  const h = missions.P.home, e = C.edges[h.ei], q = edgePose(C, h.ei, h.s > 30 ? h.s - 25 : Math.min(e.len, h.s + 25), 1, e.w / 2 - 1.4);
   player.place(q.x, q.z, q.a); G.safe = { x: q.x, z: q.z, a: q.a };
   G.camYaw = q.a; camera.position.set(q.x - Math.cos(q.a) * 9, 3.5, q.z - Math.sin(q.a) * 9);
 }
@@ -155,7 +164,7 @@ function raceStop(msg, sub) { race.on = false; race.count = 0; race.gate.visible
 function raceUpdate(dt) {
   if (!race) return;
   if (!race.on) {
-    if (G.heat === 0 && !G.busy && !G.foot && Math.hypot(player.x - race.start[0], player.z - race.start[1]) < 8 && player.speed < 14) raceStart();
+    if (G.heat === 0 && !G.busy && !G.foot && !missions.cur && Math.hypot(player.x - race.start[0], player.z - race.start[1]) < 8 && player.speed < 14) raceStart();
     return;
   }
   if (race.count > 0) {
@@ -184,10 +193,13 @@ const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`
 // ------------------------------------------------------------------ input
 const keys = new Set(), input = { tSteer: 0, tGas: 0, tBrake: 0, tHand: 0, tMoveX: 0, tMoveY: 0 };
 addEventListener('keydown', e => {
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Tab'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
   keys.add(e.code);
-  if (!G.playing) return;
+  if (!G.playing || G.dlg) return; // the dialogue box takes Enter, Space and F (missions.js)
+  if (e.code === 'Tab' || (G.map && e.code === 'Escape')) return toggleMap();
+  if (G.map) return;
+  if (e.code === 'KeyL' && !G.paused) missions.gig();
   if (e.code === 'KeyC') cycleCam();
   if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   if (e.code === 'KeyR' && !G.paused && !G.foot) resetCar();
@@ -200,12 +212,29 @@ addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden && G.playing && !G.paused) togglePause(); });
 const down = (...c) => c.some(k => keys.has(k)) ? 1 : 0;
 function cycleCam() { G.cam = (G.cam + 1) % 3; }
-function togglePause() { if (!G.playing) return; G.paused = !G.paused; $('pause').hidden = !G.paused; if (G.paused) $('resume').focus(); }
+function togglePause() {
+  if (!G.playing || G.dlg) return;
+  if (G.map) toggleMap();
+  G.paused = !G.paused; $('pause').hidden = !G.paused;
+  if (G.paused) { $('gigBtn').textContent = missions.cur && missions.cur.id === 'gig' ? 'LiftLah: go offline' : 'LiftLah: go online (your own car)'; $('resume').focus(); }
+}
+// markers for the minimap and the full map: the story's and the jobs', and the bay race's start or next gate
+function allMarks() {
+  const out = race && race.on ? [] : missions.marks(); // a race shows only its gates
+  if (race && race.on && race.count <= 0) out.push({ x: race.cps[race.i][0], z: race.cps[race.i][1], c: '#ffd447', l: '' });
+  else if (race && !race.on && !missions.cur) out.push({ x: race.start[0], z: race.start[1], c: '#ffb347', l: 'R' });
+  return out;
+}
+function toggleMap() {
+  if (!G.playing || G.dlg || G.paused) return;
+  G.map = !G.map; $('map').hidden = !G.map;
+  if (G.map) { $('map').querySelector('.maptip').textContent = touch ? 'Tap to close' : 'Tab or Esc to close'; hud.bigMap($('bigmap'), focus(), allMarks()); }
+}
 function resetCar() { if (player.speed > 4 || G.busy) return; placeOnRoad(player, G.safe); }
 
 // ------------------------------------------------------------------ on foot: get out (driver's door is on the right, Singapore cars are right-hand drive), get in, carjack
 function toggleFoot() {
-  if (!G.playing || G.paused || G.busy || (race && race.count > 0)) return;
+  if (!G.playing || G.paused || G.busy || G.dlg || G.map || (race && race.count > 0)) return;
   if (G.foot) enterCar(); else exitCar();
 }
 const reachable = (car, x, z) => { const dx = x - car.x, dz = z - car.z, c = Math.cos(car.a), s = Math.sin(car.a); return Math.abs(dx * c + dz * s) < 3.6 && Math.abs(-dx * s + dz * c) < 2.6; };
@@ -252,8 +281,12 @@ function crime(n, why) {
   if (G.heatCd > 0) return; G.heatCd = 1.5; addHeat(n, why);
 }
 
-$('go').addEventListener('click', () => { $('title').hidden = true; $('hud').hidden = false; $('touch').hidden = !touch; G.playing = true; sound.start(); hud.banner('MARINA BAY', `Pull up in the gold light ahead to start the Bayfront sprint. ${touch ? 'GET OUT' : 'F'} to go on foot.`, 4.5); });
+$('go').addEventListener('click', () => { $('title').hidden = true; $('hud').hidden = false; $('touch').hidden = !touch; G.playing = true; sound.start(); hud.banner(G.story < 5 ? 'TOA PAYOH' : 'LION CITY', `${touch ? 'GET OUT' : 'F'} to go on foot · ${touch ? 'tap the minimap' : 'Tab'} for the map`, 4.5); });
 $('resume').addEventListener('click', togglePause);
+$('mapBtn').addEventListener('click', () => { togglePause(); toggleMap(); });
+$('gigBtn').addEventListener('click', () => { togglePause(); missions.gig(); });
+$('mini').addEventListener('click', () => { if (touch) toggleMap(); });
+$('map').addEventListener('click', () => { if (G.map) toggleMap(); });
 $('qual').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'} (tap to switch)`;
 $('qual').addEventListener('click', () => { save(quality === 'high' ? 'low' : 'high'); location.reload(); });
 $('snd').addEventListener('click', () => { G.muted = !G.muted; sound.setMuted(G.muted); save(); $('snd').textContent = G.muted ? 'Sound: off' : 'Sound: on'; });
@@ -261,11 +294,13 @@ $('snd').textContent = G.muted ? 'Sound: off' : 'Sound: on';
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   if (fx) fx.resize(innerWidth, innerHeight);
+  if (G.map) hud.bigMap($('bigmap'), focus(), allMarks());
 });
 
 // ------------------------------------------------------------------ setbacks
 function setback(title, sub, fine, where) {
   G.busy = true; if (race && race.on) raceStop();
+  missions.setback(); // arrested, wrecked or in the water: the job (or chapter) is off
   hud.banner(title, sub, 3, 'bad'); $('fade').classList.add('on');
   setTimeout(() => {
     G.cash = Math.max(0, G.cash - fine); G.heat = 0; G.escapeT = G.bustT = 0; police.clear();
@@ -277,7 +312,7 @@ function setback(title, sub, fine, where) {
   }, 1600);
 }
 function addHeat(n, why) {
-  const was = G.heat; G.heat = Math.min(5, Math.max(G.heat, 0) + n); G.escapeT = 0;
+  const was = G.heat; G.heat = Math.min(5, Math.max(G.heat, 0) + missions.heat(n)); G.escapeT = 0; // missions: carrying gum makes any crime 5 stars
   if (was === 0 && G.heat > 0) {
     hud.banner('POLICE!', why, 2.5, 'bad');
     const f = focus();
@@ -291,7 +326,7 @@ const fwdV = new THREE.Vector3(), camTarget = new THREE.Vector3(), camWant = new
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.05, (now - last) / 1000); last = now;
-  if (G.playing && !G.paused) step(dt);
+  if (G.playing && !G.paused && !G.dlg && !G.map) step(dt);
   else if (!G.playing) { G.t += dt; const a = G.t * .05; camera.position.set(player.x + Math.cos(a) * 320, 120, player.z + Math.sin(a) * 320); camera.lookAt(player.x, 40, player.z); }
   const blink = Math.floor(G.t * 6) % 2;
   barMats[0].color.setRGB(blink ? 5 : .25, .2, .2); barMats[1].color.setRGB(.2, .3, blink ? .25 : 6);
@@ -301,7 +336,7 @@ function frame(now) {
 }
 
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const allCars = () => [player, ...parked, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car)];
+const allCars = () => [player, ...parked, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car), ...missions.gangs.list.map(c => c.car)];
 const tEl = touch ? { root: $('touch'), door: $('tDoor') } : null;
 function step(dt) {
   G.t += dt;
@@ -322,6 +357,7 @@ function step(dt) {
     acc -= 1 / 120;
     const ox = player.x, oz = player.z, hit = player.step(1 / 120, C, C.roadAt(player.x, player.z, 1) !== null);
     if (hit > 4) sound.knock(hit);
+    if (!G.foot) missions.bump(hit);
     if (G.foot && C.inWater(player.x, player.z)) { player.x = ox; player.z = oz; player.vx = player.vz = 0; } // an empty car stops at the water's edge
     const { x0, z0, x1, z1 } = C.bounds; // the edge of the map is a wall for now
     if (player.x < x0 + 5 || player.x > x1 - 5) { player.x = Math.max(x0 + 5, Math.min(x1 - 5, player.x)); player.vx *= -.3; }
@@ -344,13 +380,14 @@ function step(dt) {
     walker.sync();
   }
   const f = focus();
-  const blockers = police.list.map(c => c.car).concat(player, parked, people.onRoad(), G.foot && C.roadAt(walker.x, walker.z, 0) ? [walker] : []);
+  const blockers = police.list.map(c => c.car).concat(player, parked, missions.gangs.list.map(c => c.car), people.onRoad(), G.foot && C.roadAt(walker.x, walker.z, 0) ? [walker] : []);
   traffic.update(dt, f, blockers);
   police.update(dt, f, G.heat);
-  for (const h of collideAll([player, ...parked], traffic, police)) {
+  for (const h of collideAll([player, ...parked], traffic, { list: police.list.concat(missions.gangs.list) })) {
     if (h.a !== player) continue;
     if (h.impact > 3) { player.hp -= (h.impact - 3) * 2.4; sound.knock(h.impact); }
-    if (G.foot || h.fault <= 1) continue; // they hit you, or nobody's driving: no blame
+    if (!G.foot) { missions.hit(h.b, h.impact); missions.bump(h.impact); }
+    if (G.foot || h.fault <= 1 || h.b.gang || h.b === missions.mark) continue; // they hit you, nobody's driving, or it's a story car you're meant to ram: no blame
     if (h.b.type === 'police' && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; addHeat(1, 'You rammed a police car.'); }
     else if (h.impact > 7 && G.heat === 0 && !G.busy && traffic.list.concat(police.list).some(o => (o.police || o.active !== undefined) && Math.hypot(o.car.x - player.x, o.car.z - player.z) < 90)) addHeat(1, 'Hit-and-run in front of the police.');
   }
@@ -380,6 +417,7 @@ function step(dt) {
     if (r && !C.inWater(player.x, player.z)) { G.safe = { x: player.x, z: player.z, a: player.a }; G.safeT = G.t; }
   }
   raceUpdate(dt);
+  missions.update(dt);
   // camera
   const mode = G.cam, sp = f.speed;
   if (G.foot) { // over the shoulder; it swings round behind you when you walk forwards, not when you sidestep
@@ -410,8 +448,10 @@ function step(dt) {
   const near = police.list.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)), 1e9);
   sound.update(G.foot ? 0 : sp, G.foot ? 0 : player.throttle, G.heat > 0 && police.list.length > 0, near, G.t, !G.foot);
   hud.update(f, G.heat, G.cash, dt);
-  hud.minimap(f, police.list, race && race.on && race.count <= 0 ? race.cps[race.i] : null, race && !race.on ? race.start : null);
-  hud.speech(people.speakers(f.x, f.z, 3), camera);
+  hud.minimap(f, police.list, allMarks());
+  hud.objective(race && race.on ? '' : missions.objective());
+  const dist = p => Math.hypot(p.x - f.x, p.z - f.z);
+  hud.speech(people.speakers(f.x, f.z, 3).concat(missions.speakers()).sort((a, b) => dist(a) - dist(b)).slice(0, 3), camera);
   const canEnter = G.foot && !G.busy && !!nearestCar();
   hud.hint(canEnter && !touch ? 'F · get in' : '');
   if (tEl) {

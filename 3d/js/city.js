@@ -114,6 +114,7 @@ export function loadCity(data) {
       flush();
     }
   }
+  pathGrid.clear(); // only needed to place the pavements
   // parapets where bridges cross water, so a car can't slide off a bridge into the bay (kept 5 m clear of each end for side roads)
   C.parapets = [];
   for (const e of C.edges) {
@@ -262,26 +263,37 @@ export function glowTexture(inner = 'rgba(255,220,170,1)') {
 }
 
 // ------------------------------------------------------------------ geometry helpers
-class Builder { // non-indexed triangles with optional colour, in material groups
-  constructor(groups = 1) { this.g = Array.from({ length: groups }, () => ({ p: [], n: [], u: [], c: [] })); }
-  tri(gi, a, b, c, n, ua, ub, uc, col) {
-    const G = this.g[gi]; G.p.push(...a, ...b, ...c); G.n.push(...n, ...n, ...n); G.u.push(...(ua || [0, 0]), ...(ub || [0, 0]), ...(uc || [0, 0]));
-    if (col) G.c.push(...col, ...col, ...col);
+class Buf { // growable Float32Array
+  constructor() { this.a = new Float32Array(3072); this.n = 0; }
+  put(v) {
+    if (this.n + v.length > this.a.length) { const b = new Float32Array(this.a.length * 2); b.set(this.a); this.a = b; }
+    for (let i = 0; i < v.length; i++) this.a[this.n++] = v[i];
   }
+}
+const Z2 = [0, 0];
+function dropArray() { this.array = null; } // once on the GPU the CPU copy is dead weight (main.js reloads if the GPU context is lost)
+class Builder { // non-indexed triangles with optional colour, in material groups; lean ones keep only position (and colour)
+  constructor(groups = 1, lean = false) { this.lean = lean; this.g = Array.from({ length: groups }, () => ({ p: new Buf(), n: new Buf(), u: new Buf(), c: new Buf() })); }
+  tri(gi, a, b, c, n, ua, ub, uc, col) {
+    const G = this.g[gi]; G.p.put(a); G.p.put(b); G.p.put(c);
+    if (!this.lean) { G.n.put(n); G.n.put(n); G.n.put(n); G.u.put(ua || Z2); G.u.put(ub || Z2); G.u.put(uc || Z2); }
+    if (col) { G.c.put(col); G.c.put(col); G.c.put(col); }
+  }
+  get empty() { return this.g.every(G => !G.p.n); }
   geometry(withColor) {
-    const geo = new THREE.BufferGeometry(), P = [], Nn = [], U = [], Cc = [];
+    const geo = new THREE.BufferGeometry(), cat = k => {
+      const out = new Float32Array(this.g.reduce((s, G) => s + G[k].n, 0)); let o = 0;
+      for (const G of this.g) { out.set(G[k].a.subarray(0, G[k].n), o); o += G[k].n; }
+      return out;
+    };
+    const put = (name, k, size) => geo.setAttribute(name, new THREE.BufferAttribute(cat(k), size).onUpload(dropArray));
     let start = 0;
-    this.g.forEach((G, i) => {
-      for (let k = 0; k < G.p.length; k++) P.push(G.p[k]);
-      for (let k = 0; k < G.n.length; k++) Nn.push(G.n[k]);
-      for (let k = 0; k < G.u.length; k++) U.push(G.u[k]);
-      for (let k = 0; k < G.c.length; k++) Cc.push(G.c[k]);
-      const cnt = G.p.length / 3; if (cnt) geo.addGroup(start, cnt, i); start += cnt;
-    });
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
-    if (withColor) geo.setAttribute('color', new THREE.Float32BufferAttribute(Cc, 3));
+    this.g.forEach((G, i) => { const cnt = G.p.n / 3; if (cnt) geo.addGroup(start, cnt, i); start += cnt; });
+    put('position', 'p', 3);
+    if (!this.lean) { put('normal', 'n', 3); put('uv', 'u', 2); }
+    if (withColor) put('color', 'c', 3);
     geo.computeBoundingSphere();
+    this.g = null; // the scratch buffers can go now
     return geo;
   }
 }
@@ -350,29 +362,44 @@ export function buildCityMeshes(C, scene, q) {
   ground.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); root.add(ground);
   root.add(flatMesh(C.green, .06, layerMat({ color: 0x2f4a2c, roughness: 1 }, 2)));
   root.add(flatMesh(C.plaza, .07, layerMat({ color: 0x5f5a54, roughness: .7 }, 3)));
-  const PB = new Builder(); // footpaths
-  for (const p of C.paths) ribbon(PB, 0, p.pts, p.w / 2, p.br ? .17 : .09, 4);
-  root.add(new THREE.Mesh(PB.geometry(), layerMat({ color: 0x6b6660, roughness: .55 }, 4)));
+  // footpaths, roads, road paint and buildings go in 500 m chunks, so the ones off screen are skipped; each chunk is built and let go in turn
+  const byChunk = (list, at, CH = 500) => {
+    const m = new Map();
+    for (const it of list) { const [x, z] = at(it), k = key(Math.floor(x / CH), Math.floor(z / CH)); (m.get(k) || m.set(k, []).get(k)).push(it); }
+    return [...m.values()];
+  };
+  const pathMat = layerMat({ color: 0x6b6660, roughness: .55 }, 4);
+  for (const list of byChunk(C.paths, p => p.pts[0])) {
+    const PB = new Builder();
+    for (const p of list) ribbon(PB, 0, p.pts, p.w / 2, p.br ? .17 : .09, 4);
+    root.add(new THREE.Mesh(PB.geometry(), pathMat));
+  }
   root.add(flatMesh(C.decks, .16, layerMat({ color: 0x77757a, roughness: .6 }, 5)));
 
   // roads and Singapore-style markings: white dashed lanes, single yellow kerb lines
-  const tex = asphalt(), RB = new Builder(), MB = new Builder();
-  const deg = C.und.map(a => a.length), WHITE = [.92, .92, .88], YELLOW = [.95, .72, .12];
-  for (const e of C.edges) {
-    const y = .18 + Math.max(0, e.l) * .012;
-    ribbon(RB, 0, e.pts, e.w / 2, y, 10);
-    if (e.k === 6) continue;
-    const t0 = deg[e.a] >= 3 ? 8 : 0, t1 = deg[e.b] >= 3 ? 8 : 0, my = y + .03;
-    dashes(MB, offsetLine(e.pts, e.w / 2 - .35), .07, my, 0, 0, t0, t1, YELLOW);
-    dashes(MB, offsetLine(e.pts, -e.w / 2 + .35), .07, my, 0, 0, t0, t1, YELLOW);
-    const lanes = e.ln || Math.max(1, Math.round(e.w / 3.4));
-    if (!e.o && e.w >= 6) {
-      dashes(MB, e.pts, .08, my, 3, 6, t0, t1, WHITE);
-      const per = Math.max(1, Math.floor(lanes / 2));
-      for (let i = 1; i < per; i++) { const o = (e.w / 2) * i / per; dashes(MB, offsetLine(e.pts, o), .06, my, 3, 6, t0, t1, WHITE); dashes(MB, offsetLine(e.pts, -o), .06, my, 3, 6, t0, t1, WHITE); }
-    } else if (e.o && lanes >= 2) {
-      for (let i = 1; i < lanes; i++) dashes(MB, offsetLine(e.pts, -e.w / 2 + e.w * i / lanes), .06, my, 3, 6, t0, t1, WHITE);
+  const tex = asphalt(), deg = C.und.map(a => a.length), WHITE = [.92, .92, .88], YELLOW = [.95, .72, .12];
+  const roadMat = layerMat({ map: tex.map, roughnessMap: tex.rough, roughness: 1, metalness: 0, color: 0xffffff, envMapIntensity: 1.8 }, 6);
+  const paintMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xa8a8a8, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }); // road paint is retroreflective, so it reads at night
+  for (const list of byChunk(C.edges, e => e.pts[0])) {
+    const RB = new Builder(), MB = new Builder(1, true);
+    for (const e of list) {
+      const y = .18 + Math.max(0, e.l) * .012;
+      ribbon(RB, 0, e.pts, e.w / 2, y, 10);
+      if (e.k === 6) continue;
+      const t0 = deg[e.a] >= 3 ? 8 : 0, t1 = deg[e.b] >= 3 ? 8 : 0, my = y + .03;
+      dashes(MB, offsetLine(e.pts, e.w / 2 - .35), .07, my, 0, 0, t0, t1, YELLOW);
+      dashes(MB, offsetLine(e.pts, -e.w / 2 + .35), .07, my, 0, 0, t0, t1, YELLOW);
+      const lanes = e.ln || Math.max(1, Math.round(e.w / 3.4));
+      if (!e.o && e.w >= 6) {
+        dashes(MB, e.pts, .08, my, 3, 6, t0, t1, WHITE);
+        const per = Math.max(1, Math.floor(lanes / 2));
+        for (let i = 1; i < per; i++) { const o = (e.w / 2) * i / per; dashes(MB, offsetLine(e.pts, o), .06, my, 3, 6, t0, t1, WHITE); dashes(MB, offsetLine(e.pts, -o), .06, my, 3, 6, t0, t1, WHITE); }
+      } else if (e.o && lanes >= 2) {
+        for (let i = 1; i < lanes; i++) dashes(MB, offsetLine(e.pts, -e.w / 2 + e.w * i / lanes), .06, my, 3, 6, t0, t1, WHITE);
+      }
     }
+    root.add(new THREE.Mesh(RB.geometry(), roadMat));
+    if (!MB.empty) root.add(new THREE.Mesh(MB.geometry(true), paintMat));
   }
   const PP = new Builder();
   for (const [ax, az, bx, bz] of C.parapets) {
@@ -381,10 +408,8 @@ export function buildCityMeshes(C, scene, q) {
     PP.tri(0, a0, b1, b0, n); PP.tri(0, a0, a1, b1, n); PP.tri(0, a0, b0, b1, m); PP.tri(0, a0, b1, a1, m);
   }
   if (C.parapets.length) root.add(new THREE.Mesh(PP.geometry(), new THREE.MeshStandardMaterial({ color: 0x8c8a86, roughness: .8 })));
-  root.add(new THREE.Mesh(RB.geometry(), layerMat({ map: tex.map, roughnessMap: tex.rough, roughness: 1, metalness: 0, color: 0xffffff, envMapIntensity: 1.8 }, 6)));
-  root.add(new THREE.Mesh(MB.geometry(true), new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xa8a8a8, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }))); // road paint is retroreflective, so it reads at night
 
-  // buildings, in 500 m chunks so off-screen ones are culled
+  // buildings
   const styles = [windowTextures(0), windowTextures(1), windowTextures(2)];
   const wallMats = styles.map((s, i) => new THREE.MeshStandardMaterial({ map: s.map, emissiveMap: s.emi, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true,
     roughness: i === 0 ? .25 : .8, metalness: i === 0 ? .55 : 0, envMapIntensity: i === 0 ? 1.4 : .5 }));
@@ -392,41 +417,42 @@ export function buildCityMeshes(C, scene, q) {
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= mix(.3, 1., smoothstep(6., 32., length(vViewPosition)));');
   };
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x55545a, roughness: .9, vertexColors: true });
-  const chunks = new Map(), CH = 500, beacons = [];
-  for (const b of C.buildings) {
-    const outer = b.rings[0]; if (outer.length < 3) continue;
-    const ck = key(Math.floor(outer[0][0] / CH), Math.floor(outer[0][1] / CH));
-    const B = chunks.get(ck) || chunks.set(ck, new Builder(4)).get(ck);
-    const foot = Math.abs(area(outer)), style = b.h >= 60 ? 0 : (b.h <= 16 && foot < 900 ? 2 : 1);
-    const col = hex(b.c || pick(style === 0 ? GLASS : style === 2 ? PASTEL : CONCRETE));
-    const bay = style === 0 ? 3 : style === 2 ? 4.5 : 3.6, floor = style === 0 ? 4 : 3.5, u0 = Math.floor(rand() * 8), v0 = Math.floor(rand() * 8);
-    const rings = b.rings.map((r, i) => (i === 0) === (area(r) > 0) ? r : r.slice().reverse()); // outer positive, holes negative
-    const top = b.h, bot = b.mh;
-    for (const r of rings) {
-      let u = u0;
-      for (let i = 0; i < r.length; i++) {
-        const p = r[i], qq = r[(i + 1) % r.length], len = Math.hypot(qq[0] - p[0], qq[1] - p[1]); if (len < .05) continue;
-        const n = [(qq[1] - p[1]) / len, 0, -(qq[0] - p[0]) / len];
-        const pb = [p[0], bot, p[1]], qb = [qq[0], bot, qq[1]], qt = [qq[0], top, qq[1]], pt = [p[0], top, p[1]];
-        const ua = u, ub = u + len / bay, vb = v0 + bot / floor, vt = v0 + top / floor;
-        B.tri(style, pb, qt, qb, n, [ua, vb], [ub, vt], [ub, vb], col);
-        B.tri(style, pb, pt, qt, n, [ua, vb], [ua, vt], [ub, vt], col);
-        u = ub;
+  const beacons = [], chunks = byChunk(C.buildings.filter(b => b.rings[0].length >= 3), b => b.rings[0][0]);
+  for (const list of chunks) {
+    const B = new Builder(4);
+    for (const b of list) {
+      const outer = b.rings[0];
+      const foot = Math.abs(area(outer)), style = b.h >= 60 ? 0 : (b.h <= 16 && foot < 900 ? 2 : 1);
+      const col = hex(b.c || pick(style === 0 ? GLASS : style === 2 ? PASTEL : CONCRETE));
+      const bay = style === 0 ? 3 : style === 2 ? 4.5 : 3.6, floor = style === 0 ? 4 : 3.5, u0 = Math.floor(rand() * 8), v0 = Math.floor(rand() * 8);
+      const rings = b.rings.map((r, i) => (i === 0) === (area(r) > 0) ? r : r.slice().reverse()); // outer positive, holes negative
+      const top = b.h, bot = b.mh;
+      for (const r of rings) {
+        let u = u0;
+        for (let i = 0; i < r.length; i++) {
+          const p = r[i], qq = r[(i + 1) % r.length], len = Math.hypot(qq[0] - p[0], qq[1] - p[1]); if (len < .05) continue;
+          const n = [(qq[1] - p[1]) / len, 0, -(qq[0] - p[0]) / len];
+          const pb = [p[0], bot, p[1]], qb = [qq[0], bot, qq[1]], qt = [qq[0], top, qq[1]], pt = [p[0], top, p[1]];
+          const ua = u, ub = u + len / bay, vb = v0 + bot / floor, vt = v0 + top / floor;
+          B.tri(style, pb, qt, qb, n, [ua, vb], [ub, vt], [ub, vb], col);
+          B.tri(style, pb, pt, qt, n, [ua, vb], [ua, vt], [ub, vt], col);
+          u = ub;
+        }
       }
+      const contour = rings[0].map(([x, z]) => new THREE.Vector2(x, z)), holes = rings.slice(1).map(r => r.map(([x, z]) => new THREE.Vector2(x, z)));
+      let faces; try { faces = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { faces = []; }
+      const all = [...contour, ...holes.flat()], rc = col.map(v => v * .55 + .12);
+      for (const [i, j, k] of faces) {
+        const A = all[i], Bv = all[j], Cv = all[k];
+        const cross = (Bv.x - A.x) * (Cv.y - A.y) - (Bv.y - A.y) * (Cv.x - A.x);
+        const [p1, p2] = cross > 0 ? [Bv, Cv] : [Cv, Bv]; // wind every roof triangle to face up
+        B.tri(3, [A.x, top, A.y], [p2.x, top, p2.y], [p1.x, top, p1.y], UP, null, null, null, rc);
+        if (bot > .5) B.tri(3, [A.x, bot, A.y], [p1.x, bot, p1.y], [p2.x, bot, p2.y], DOWN, null, null, null, rc);
+      }
+      if (b.h >= 120 && bot < 3) { let cx = 0, cz = 0; for (const [x, z] of outer) { cx += x; cz += z; } beacons.push([cx / outer.length, top + 1, cz / outer.length]); }
     }
-    const contour = rings[0].map(([x, z]) => new THREE.Vector2(x, z)), holes = rings.slice(1).map(r => r.map(([x, z]) => new THREE.Vector2(x, z)));
-    let faces; try { faces = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { faces = []; }
-    const all = [...contour, ...holes.flat()], rc = col.map(v => v * .55 + .12);
-    for (const [i, j, k] of faces) {
-      const A = all[i], Bv = all[j], Cv = all[k];
-      const cross = (Bv.x - A.x) * (Cv.y - A.y) - (Bv.y - A.y) * (Cv.x - A.x);
-      const [p1, p2] = cross > 0 ? [Bv, Cv] : [Cv, Bv]; // wind every roof triangle to face up
-      B.tri(3, [A.x, top, A.y], [p2.x, top, p2.y], [p1.x, top, p1.y], UP, null, null, null, rc);
-      if (bot > .5) B.tri(3, [A.x, bot, A.y], [p1.x, bot, p1.y], [p2.x, bot, p2.y], DOWN, null, null, null, rc);
-    }
-    if (b.h >= 120 && bot < 3) { let cx = 0, cz = 0; for (const [x, z] of outer) { cx += x; cz += z; } beacons.push([cx / outer.length, top + 1, cz / outer.length]); }
+    root.add(new THREE.Mesh(B.geometry(true), [...wallMats, roofMat]));
   }
-  for (const B of chunks.values()) root.add(new THREE.Mesh(B.geometry(true), [...wallMats, roofMat]));
 
   // red aviation lights on the tall towers
   const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, .25, .2), toneMapped: false });
@@ -444,44 +470,52 @@ export function buildCityMeshes(C, scene, q) {
       lamps.push([p.x, p.z, p.a + (side > 0 ? -Math.PI / 2 : Math.PI / 2)]);
     }
   });
-  const nL = Math.max(1, lamps.length);
-  const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(.11, .16, 9, 6).translate(0, 4.5, 0), new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: .6, metalness: .6 }), nL);
-  const head = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, .22, .5).translate(.8, 8.9, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.5, 1.7), toneMapped: false }), nL);
-  const pool = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,205,150,0.55)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }), nL);
+  // lamps and trees are instanced in 1 km blocks, so the blocks off screen are skipped too
+  const blocks = list => byChunk(list, it => it, 1000);
+  const inst = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n); m.count = n; return m; };
+  const poleGeo = new THREE.CylinderGeometry(.11, .16, 9, 6).translate(0, 4.5, 0), poleMat = new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: .6, metalness: .6 });
+  const headGeo = new THREE.BoxGeometry(1.6, .22, .5).translate(.8, 8.9, 0), headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.5, 1.7), toneMapped: false });
+  const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+    poolMat = new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,205,150,0.55)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
   const Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), SP = new THREE.Vector3(15, 1, 15);
-  lamps.forEach(([x, z, a], i) => {
-    Q.setFromAxisAngle(Y, -a); M.compose(P3.set(x, 0, z), Q, S1); pole.setMatrixAt(i, M); head.setMatrixAt(i, M);
-    M.compose(P3.set(x + Math.cos(a) * 2.2, .26, z + Math.sin(a) * 2.2), Q, SP); pool.setMatrixAt(i, M);
-  });
-  pole.count = head.count = pool.count = lamps.length;
-  pool.renderOrder = 2; root.add(pole, head, pool);
+  for (const list of blocks(lamps)) {
+    const pole = inst(poleGeo, poleMat, list.length), head = inst(headGeo, headMat, list.length), pool = inst(poolGeo, poolMat, list.length);
+    list.forEach(([x, z, a], i) => {
+      Q.setFromAxisAngle(Y, -a); M.compose(P3.set(x, 0, z), Q, S1); pole.setMatrixAt(i, M); head.setMatrixAt(i, M);
+      M.compose(P3.set(x + Math.cos(a) * 2.2, .26, z + Math.sin(a) * 2.2), Q, SP); pool.setMatrixAt(i, M);
+    });
+    pool.renderOrder = 2; root.add(pole, head, pool);
+  }
 
-  // rain trees: in parks and along the big roads
-  const trees = [];
+  // rain trees: in parks and along the big roads. q.trees is per 13.4 km² (the Marina Bay slice it was tuned on); every park
+  // and road gets its share, thinned evenly rather than filling the first ones listed
+  const perArea = q.trees * Math.max(1, W * H / 13.4e6), parkT = [], roadT = [];
   for (const g of C.green) {
     const [bx0, bz0, bx1, bz1] = g.bb, n = Math.min(60, Math.floor((bx1 - bx0) * (bz1 - bz0) / 500));
-    for (let i = 0; i < n * 3 && trees.length < q.trees; i++) {
+    for (let i = 0; i < n * 3; i++) {
       const x = bx0 + rand() * (bx1 - bx0), z = bz0 + rand() * (bz1 - bz0);
-      if (inPoly(x, z, g) && !C.inBuilding(x, z) && !C.roadAt(x, z, 2)) trees.push([x, z]);
+      if (inPoly(x, z, g) && !C.inBuilding(x, z) && !C.roadAt(x, z, 2)) parkT.push([x, z]);
     }
   }
   C.edges.forEach((e, ei) => {
     if (e.k > 3) return;
-    for (let s = 6; s < e.len - 6 && trees.length < q.trees * 1.6; s += 13) {
+    for (let s = 6; s < e.len - 6; s += 13) {
       const p = edgePose(C, ei, s, 1, e.w / 2 + 3.5);
-      if (!C.inBuilding(p.x, p.z) && !C.inWater(p.x, p.z) && !C.roadAt(p.x, p.z, 1.2)) trees.push([p.x, p.z]);
+      if (!C.inBuilding(p.x, p.z) && !C.inWater(p.x, p.z) && !C.roadAt(p.x, p.z, 1.2)) roadT.push([p.x, p.z]);
     }
   });
-  const nT = Math.max(1, trees.length);
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.25, .4, 4.6, 5).translate(0, 2.3, 0), new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 1 }), nT);
-  const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1).scale(4.2, 2.1, 4.2).translate(0, 6, 0), new THREE.MeshStandardMaterial({ color: 0x2f5636, roughness: .9 }), nT);
-  // canopies start 3.5 m up or more, above a person on the pavement and the camera behind them
-  trees.forEach(([x, z], i) => { const s = .7 + rand() * .6, sy = .9 + rand() * .4; Q.setFromAxisAngle(Y, rand() * 6.28); M.compose(P3.set(x, 0, z), Q, new THREE.Vector3(s, sy, s)); trunk.setMatrixAt(i, M); crown.setMatrixAt(i, M); });
-  trunk.count = crown.count = trees.length;
-  root.add(trunk, crown);
+  const thin = (list, n) => list.length <= n ? list : list.filter(() => rand() < n / list.length);
+  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * .6)];
+  const trunkGeo = new THREE.CylinderGeometry(.25, .4, 4.6, 5).translate(0, 2.3, 0), trunkMat = new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 1 });
+  const crownGeo = new THREE.IcosahedronGeometry(1, 1).scale(4.2, 2.1, 4.2).translate(0, 6, 0), crownMat = new THREE.MeshStandardMaterial({ color: 0x2f5636, roughness: .9 });
+  for (const list of blocks(trees)) {
+    const trunk = inst(trunkGeo, trunkMat, list.length), crown = inst(crownGeo, crownMat, list.length);
+    // canopies start 3.5 m up or more, above a person on the pavement and the camera behind them
+    list.forEach(([x, z], i) => { const s = .7 + rand() * .6, sy = .9 + rand() * .4; Q.setFromAxisAngle(Y, rand() * 6.28); M.compose(P3.set(x, 0, z), Q, new THREE.Vector3(s, sy, s)); trunk.setMatrixAt(i, M); crown.setMatrixAt(i, M); });
+    root.add(trunk, crown);
+  }
 
-  return { root, beaconMat, counts: { buildings: C.buildings.length, chunks: chunks.size, lamps: lamps.length, trees: trees.length, beacons: beacons.length } };
+  return { root, beaconMat, counts: { buildings: C.buildings.length, chunks: chunks.length, lamps: lamps.length, trees: trees.length, beacons: beacons.length } };
 }
 
 export function waterShapesGeometry(C) {
