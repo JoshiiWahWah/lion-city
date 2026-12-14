@@ -1,0 +1,6 @@
+# Only the game itself (index.html, js/) is published to GitHub Pages.
+# These stay on this PC: README.md holds the private legal checklist and release plans,
+# promo/ holds the Instagram clips, .claude/ is local preview config.
+README.md
+promo/
+.claude/

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lion City</title>
+<meta name="claude:search" content="A top-down open-world driving and police-chase game set in a rainy, neon-lit Singapore. Drive from HDB estates and shophouse streets to an airport, a container port, bungalows and an island beach; run eight jobs such as taxi fares, deliveries, races, a car boost and a bubble gum run, or drive a ride-hailing shift; signal your lane changes, keep out of bus lanes, pay ERP and speed-camera fines; eat at hawker centres, ride the MRT, queue at the bank, renew your COE, report snatch thieves and spend a day at a theme park; shake off the police. Story mode follows Cheng, raised by Grandma and pulled into a Hong Kong triad family's business, through five chapters against two street gangs. Plays with a keyboard or with on-screen thumbstick controls on phones. Drawn in 2.5D with day-night lighting and tropical rain.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#120c1c;--ink:#fff4ea;--red:#ef3340;--pink:#ff4f9a;--sun:#ffb347;--teal:#2de2c4}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#wrap{position:fixed;inset:0}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;inset:0;pointer-events:none}
+.panel{position:absolute;background:rgba(14,8,22,.72);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:10px 14px}
+#stats{top:12px;left:12px;min-width:190px}
+#cash{font:28px/1 Anton,Impact,sans-serif;color:var(--sun);letter-spacing:.5px}
+#heat{display:flex;gap:4px;margin-top:8px}
+#heat i{width:26px;height:9px;border-radius:3px;background:rgba(255,255,255,.14)}
+#heat i.on{background:var(--red);box-shadow:0 0 8px var(--red)}
+#heat.flash i.on{background:#3d7bff;box-shadow:0 0 8px #3d7bff}
+.lbl{font-size:13px;opacity:.75;margin-top:6px}
+#bank{font-size:13px;font-weight:700;opacity:.8;margin-top:2px}
+#hp{height:6px;border-radius:3px;background:rgba(255,255,255,.14);margin-top:6px;overflow:hidden}
+#hp b{display:block;height:100%;width:100%;background:var(--teal)}
+#obj{top:12px;left:50%;transform:translateX(-50%);text-align:center;max-width:min(560px,60vw);font-weight:700}
+#obj:empty{display:none}
+#speed{right:12px;bottom:12px;text-align:right;font:34px/1 Anton,Impact,sans-serif}
+#speed small{font:13px Figtree,sans-serif;opacity:.75}
+#sig{display:block;font:22px/1 Figtree,sans-serif;color:#ffb000;opacity:.25;margin-top:4px}
+#sig.lit{opacity:1}
+#sig:empty{display:none}
+#plate{display:inline-block;margin-top:6px;padding:1px 7px;background:#111;color:#f2f2f2;border:1px solid #777;border-radius:3px;font:700 12px Figtree,sans-serif;letter-spacing:1.5px}
+#plate[hidden]{display:none}
+#dlg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(14,8,22,.45);pointer-events:auto;touch-action:pan-y}
+#dlg[hidden]{display:none}
+#dlg .box{width:min(440px,100%);max-height:100%;overflow-y:auto;background:rgba(18,12,28,.96);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px}
+#dlg h3{margin:0;font:26px/1.1 Anton,Impact,sans-serif;letter-spacing:.5px;color:var(--sun)}
+#dlg p{margin:6px 0 14px;font-size:14px;opacity:.85}
+#dlgO{display:grid;gap:8px;clear:both}
+#dlgI{float:left;width:64px;height:64px;margin:0 12px 6px 0;border-radius:10px;background:rgba(255,255,255,.06)}
+#dlgI[hidden]{display:none}
+#dlgO button{display:grid;grid-template-columns:auto 1fr;column-gap:10px;align-items:center;text-align:left;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);color:var(--ink);border-radius:10px;padding:9px 12px;font:700 15px Figtree,sans-serif;cursor:pointer;min-height:44px}
+#dlgO button:disabled{opacity:.4;cursor:default}
+#dlgO button:not(:disabled):hover,#dlgO button:focus-visible{border-color:var(--sun);outline:none}
+#dlgO kbd{grid-row:span 2;font:700 12px Figtree,sans-serif;background:rgba(255,255,255,.12);border-radius:5px;padding:2px 7px}
+#dlgO span,#dlgO small{grid-column:2}
+#dlgO small{font-weight:500;font-size:12px;opacity:.75}
+body.touch #dlgO kbd{display:none}
+#minimap{position:absolute;top:12px;right:12px;width:180px;height:180px;border-radius:10px;border:1px solid rgba(255,255,255,.18)}
+#toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);font:clamp(40px,8vw,84px)/1 Anton,Impact,sans-serif;text-align:center;text-shadow:0 4px 0 rgba(0,0,0,.45);opacity:0;transition:opacity .25s}
+#toast.show{opacity:1}
+#toast small{display:block;font:18px Figtree,sans-serif;margin-top:8px;text-shadow:none}
+#feed{position:absolute;left:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+#feed div{background:rgba(14,8,22,.78);border-left:3px solid var(--sun);padding:6px 10px;border-radius:4px;font-size:14px;font-weight:700;animation:fade 4s forwards}
+@keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
+#menu{position:absolute;inset:0;display:flex;overflow-y:auto;touch-action:pan-y;padding:16px;background:linear-gradient(180deg,rgba(18,12,28,.55),rgba(18,12,28,.92));pointer-events:auto}
+#menu[hidden]{display:none}
+.card{width:min(680px,92vw);text-align:center;margin:auto}
+h1{font:clamp(56px,11vw,112px)/.95 Anton,Impact,sans-serif;margin:0;letter-spacing:1px;color:var(--ink);text-shadow:0 6px 0 var(--red)}
+.sub{font-weight:800;color:var(--pink);margin:10px 0 22px;font-size:18px}
+.chars{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:18px}
+.chars button{background:rgba(255,255,255,.06);border:2px solid rgba(255,255,255,.16);color:var(--ink);border-radius:12px;padding:14px 10px;cursor:pointer;font:700 16px Figtree,sans-serif}
+.chars button[aria-pressed=true]{border-color:var(--sun);background:rgba(255,179,71,.14)}
+.chars canvas{width:96px;height:96px;margin:0 auto 6px}
+.chars small{display:block;font-weight:500;font-size:12px;opacity:.75;margin-top:2px}
+.bio{margin-top:20px;text-align:left;background:rgba(14,8,22,.55);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:12px 16px}
+.bio h2{font:700 12px Figtree,sans-serif;letter-spacing:2px;text-transform:uppercase;opacity:.7;margin:0}
+.bio h3{font:800 14px Figtree,sans-serif;color:var(--sun);margin:12px 0 4px}
+.bio p{margin:0 0 6px;font-size:14px;line-height:1.45;opacity:.9}
+.cast{margin-top:20px}
+.cast h2{font:700 12px Figtree,sans-serif;letter-spacing:2px;text-transform:uppercase;opacity:.7;margin:0 0 8px}
+.castgrid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:6px}
+.castgrid figure{margin:0}
+.castgrid canvas{display:block;width:100%;aspect-ratio:1;background:rgba(255,255,255,.05);border-radius:8px}
+.castgrid figcaption{font-size:10px;font-weight:700;opacity:.8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#go{background:var(--red);color:#fff;border:0;border-radius:12px;padding:14px 40px;font:28px Anton,Impact,sans-serif;letter-spacing:1px;cursor:pointer;min-height:44px}
+#go:focus-visible,.chars button:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px;margin-top:20px;font-size:14px;text-align:left;opacity:.9}
+.keys b{display:inline-block;min-width:64px;color:var(--sun)}
+.note{font-size:13px;opacity:.6;margin-top:16px}
+#bigmap{position:absolute;inset:0;margin:auto;width:min(80vh,90vw);height:min(80vh,90vw);border-radius:12px;border:2px solid rgba(255,255,255,.2);display:none}
+#bigmap.show{display:block}
+.tkeys{display:none;margin-top:18px;font-size:14px;opacity:.9}
+.tkeys b{color:var(--sun)}
+#touch{position:absolute;inset:0;pointer-events:none}
+#touch[hidden],#touch [hidden]{display:none}
+#stickzone{position:absolute;left:0;bottom:0;width:55%;height:62%;pointer-events:auto;touch-action:none}
+#stick{position:absolute;left:96px;top:calc(100% - 116px);width:112px;height:112px;margin:-56px 0 0 -56px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);pointer-events:none;opacity:.5}
+#stick.on{opacity:1}
+#stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;background:rgba(255,244,234,.85)}
+.tb{position:absolute;pointer-events:auto;touch-action:none;border:0;border-radius:50%;color:#120c1c;font:800 15px Figtree,sans-serif;background:rgba(255,244,234,.85);box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.tb.down{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.35);background:#fff}
+.tb.dim{opacity:.4}
+#bF{right:22px;bottom:104px;width:80px;height:80px;background:var(--sun)}
+#bAct{right:112px;bottom:30px;width:68px;height:68px}
+#bHorn{right:24px;bottom:28px;width:58px;height:58px;font-size:13px}
+#bPause{top:12px;right:204px;width:44px;height:44px;border-radius:10px;font-size:16px}
+#bSigL,#bSigR{bottom:196px;width:52px;height:52px;font-size:20px}
+#bSigL{right:84px}
+#bSigR{right:24px}
+.tb.lit{background:#ffb000}
+#bX{right:112px;bottom:112px;width:58px;height:58px;font-size:12px}
+#bR{right:204px;bottom:196px;width:58px;height:58px;font-size:12px;background:#ff3b5c;color:#fff}
+#bL{right:144px;bottom:196px;width:58px;height:58px;font-size:11px;background:#2bd47d}
+body.touch #minimap,body.touch #bigmap{pointer-events:auto}
+body.touch #speed{right:auto;left:12px;max-width:calc(100vw - 200px)}
+body.touch #feed{bottom:auto;top:110px}
+body.touch .keys{display:none}
+body.touch .tkeys{display:block}
+@media (max-width:700px),(max-height:500px){
+  #minimap{width:112px;height:112px}
+  #dlg h3{font-size:22px}
+  #dlgO button{min-height:40px;padding:7px 10px}
+  #stats{min-width:0;padding:8px 10px}
+  #cash{font-size:22px}
+  #heat i{width:18px;height:7px}
+  #obj{font-size:13px;padding:8px 10px;max-width:calc(100vw - 400px)}
+  #speed{font-size:26px;padding:8px 12px}
+  #feed div{font-size:13px}
+  #bPause{right:134px}
+  #toast{top:30%}
+}
+@media (max-width:700px){
+  #obj{top:132px;left:12px;right:12px;transform:none;max-width:none}
+  #feed,body.touch #feed{bottom:auto;top:188px}
+  .chars canvas{width:72px;height:72px}
+  .castgrid{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media (max-height:500px){
+  #dlg{padding:8px}
+  #dlg .box{padding:12px 14px}
+  #dlg p{margin:4px 0 8px;font-size:13px}
+  #dlgO{gap:6px}
+  #dlgO button{grid-template-columns:auto auto 1fr;min-height:36px;padding:6px 10px}
+  #dlgO kbd{grid-row:auto}
+  #dlgI{width:44px;height:44px;margin-bottom:2px}
+  #dlgO span,#dlgO small{grid-column:auto}
+  #dlgO small{text-align:right}
+  h1{font-size:44px}
+  .sub{margin:4px 0 10px}
+  .chars canvas{width:52px;height:52px}
+  .chars button{padding:6px}
+  .note{display:none}
+}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div class="panel" id="stats">
+      <div id="cash">$0</div>
+      <div id="bank">Bank $0</div>
+      <div id="heat"><i></i><i></i><i></i><i></i><i></i></div>
+      <div id="hp"><b></b></div>
+      <div class="lbl" id="where">Toa Payoh</div>
+    </div>
+    <div class="panel" id="obj"></div>
+    <canvas id="minimap" width="180" height="180"></canvas>
+    <canvas id="bigmap" width="720" height="720"></canvas>
+    <div class="panel" id="speed" hidden>0 <small>km/h</small><b id="sig"></b><div id="plate" hidden></div></div>
+    <div id="feed"></div>
+    <div id="toast"></div>
+  </div>
+  <div id="touch" hidden>
+    <div id="stickzone"></div>
+    <div id="stick"><i></i></div>
+    <button type="button" class="tb" id="bF">Get in</button>
+    <button type="button" class="tb" id="bAct">Kick</button>
+    <button type="button" class="tb" id="bHorn">Horn</button>
+    <button type="button" class="tb" id="bPause" aria-label="Pause">II</button>
+    <button type="button" class="tb" id="bSigL" aria-label="Left indicator">◀</button>
+    <button type="button" class="tb" id="bSigR" aria-label="Right indicator">▶</button>
+    <button type="button" class="tb" id="bX" hidden>Drink</button>
+    <button type="button" class="tb" id="bR" hidden>Report</button>
+    <button type="button" class="tb" id="bL" hidden>LiftLah</button>
+  </div>
+  <div id="dlg" hidden role="dialog" aria-modal="true" aria-labelledby="dlgT">
+    <div class="box"><canvas id="dlgI" width="128" height="128" hidden></canvas><h3 id="dlgT"></h3><p id="dlgP"></p><div id="dlgO"></div></div>
+  </div>
+  <div id="menu">
+    <div class="card">
+      <h1>LION CITY</h1>
+      <div class="sub">Blue hour. Wet roads. Heat on your tail.</div>
+      <div class="chars" id="chars"></div>
+      <button id="go">PLAY</button>
+      <div class="bio" id="bio"></div>
+      <div class="cast"><h2>Storyline cast</h2><div class="castgrid" id="cast"></div></div>
+      <div class="keys">
+        <div><b>WASD</b> move / drive</div>
+        <div><b>Shift</b> sprint</div>
+        <div><b>F</b> get in / out, use</div>
+        <div><b>Space</b> handbrake / kick</div>
+        <div><b>Q / E</b> indicators</div>
+        <div><b>H</b> horn</div>
+        <div><b>X</b> drink takeaway</div>
+        <div><b>R</b> report a crime</div>
+        <div><b>L</b> LiftLah gig</div>
+        <div><b>Tab</b> map</div>
+        <div><b>M</b> mute</div>
+        <div><b>P</b> pause</div>
+      </div>
+      <div class="tkeys"><b>Left thumb</b>: drag toward where you want to go, push far to sprint. <b>Right</b>: get in or out (or use a place), drift or kick, horn, ◀ ▶ indicators. Drink, Report and LiftLah appear when you can use them. Tap the minimap for the full map.</div>
+      <div class="note">Prototype build. Progress saves in this browser only.</div>
+    </div>
+  </div>
+</div>
+<script src="js/world.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/render.js"></script>
+<script src="js/game.js"></script>
+<script src="js/life.js"></script>
+<script src="js/story.js"></script>
+<script src="js/touch.js"></script>
+</body>
+</html>
