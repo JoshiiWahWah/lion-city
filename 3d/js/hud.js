@@ -15,6 +15,8 @@ export class Hud {
     this.mini = $('mini'); this.mctx = this.mini.getContext('2d');
     this.map = this.drawMap();
     this.bannerT = 0;
+    this.bubbles = [0, 1, 2].map(() => { const d = document.createElement('div'); d.className = 'say'; d.hidden = true; $('hud').append(d); return d; });
+    this.hintEl = $('hint'); this.v = null;
   }
   drawMap() { // the whole slice drawn once at 0.5 px per metre
     const C = this.C, S = .5, { x0, z0, x1, z1 } = C.bounds, cv = document.createElement('canvas');
@@ -73,15 +75,35 @@ export class Hud {
     this.bannerT = secs;
   }
   race(text) { this.el.race.hidden = !text; this.el.race.textContent = text || ''; }
+  hint(text) { if (this.hintEl.textContent !== text) { this.hintEl.textContent = text; this.hintEl.hidden = !text; } }
+  // what pedestrians shout, as bubbles over their heads
+  speech(list, camera) {
+    this.bubbles.forEach((b, i) => {
+      const p = list[i];
+      if (!p) { b.hidden = true; return; }
+      const v = (this.v = this.v || camera.position.clone()).set(p.x, 2.05, p.z).project(camera);
+      const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 && Math.hypot(p.x - camera.position.x, p.z - camera.position.z) < 45;
+      b.hidden = !on; if (!on) return;
+      if (b.textContent !== p.say) b.textContent = p.say;
+      b.style.left = ((v.x + 1) / 2 * innerWidth) + 'px'; b.style.top = ((1 - v.y) / 2 * innerHeight) + 'px';
+    });
+  }
 }
 
 // on-screen controls for phones and tablets
-export function setupTouch(input, onPause, onCam) {
-  const zone = $('steerzone'), knob = $('steerknob');
-  let sid = null, sx = 0;
-  zone.addEventListener('pointerdown', e => { sid = e.pointerId; sx = e.clientX; zone.setPointerCapture(sid); knob.style.left = sx + 'px'; knob.style.top = e.clientY + 'px'; knob.classList.add('on'); e.preventDefault(); });
-  zone.addEventListener('pointermove', e => { if (e.pointerId !== sid) return; const dx = e.clientX - sx; input.tSteer = Math.max(-1, Math.min(1, dx / 70)); knob.querySelector('i').style.transform = `translateX(${Math.max(-50, Math.min(50, dx))}px)`; });
-  const end = e => { if (e.pointerId !== sid) return; sid = null; input.tSteer = 0; knob.classList.remove('on'); knob.querySelector('i').style.transform = ''; };
+// in a car the left thumb steers (left and right); on foot it is a stick you push the way you want to walk
+export function setupTouch(input, onPause, onCam, onDoor) {
+  const zone = $('steerzone'), knob = $('steerknob'), root = $('touch');
+  let sid = null, sx = 0, sy = 0;
+  zone.addEventListener('pointerdown', e => { sid = e.pointerId; sx = e.clientX; sy = e.clientY; zone.setPointerCapture(sid); knob.style.left = sx + 'px'; knob.style.top = sy + 'px'; knob.classList.add('on'); e.preventDefault(); });
+  zone.addEventListener('pointermove', e => {
+    if (e.pointerId !== sid) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy, foot = root.classList.contains('foot');
+    input.tSteer = Math.max(-1, Math.min(1, dx / 70));
+    const m = Math.hypot(dx, dy), k = m > 50 ? 50 / m : 1; input.tMoveX = dx * k / 50; input.tMoveY = dy * k / 50;
+    knob.querySelector('i').style.transform = foot ? `translate(${dx * k}px, ${dy * k}px)` : `translateX(${Math.max(-50, Math.min(50, dx))}px)`;
+  });
+  const end = e => { if (e.pointerId !== sid) return; sid = null; input.tSteer = input.tMoveX = input.tMoveY = 0; knob.classList.remove('on'); knob.querySelector('i').style.transform = ''; };
   zone.addEventListener('pointerup', end); zone.addEventListener('pointercancel', end);
   const hold = (id, k) => {
     const b = $(id);
@@ -90,5 +112,5 @@ export function setupTouch(input, onPause, onCam) {
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up);
   };
   hold('tGas', 'tGas'); hold('tBrake', 'tBrake'); hold('tDrift', 'tHand');
-  $('tPause').addEventListener('click', onPause); $('tCam').addEventListener('click', onCam);
+  $('tPause').addEventListener('click', onPause); $('tCam').addEventListener('click', onCam); $('tDoor').addEventListener('click', onDoor);
 }

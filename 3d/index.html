@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Lion City 3D: Marina Bay</title>
-<meta name="claude:search" content="A 3D night-time driving preview of Lion City: Singapore's Marina Bay and central business district at true 1:1 scale, built from OpenStreetMap. Drive in the rain past real towers and bridges with traffic driving on the left, race a 3.7 km lap round Marina Bay, and shake off police chases. Keyboard or touch controls.">
+<meta name="claude:search" content="A 3D night-time preview of Lion City: Singapore's Marina Bay and central business district at true 1:1 scale, built from OpenStreetMap. Drive in the rain past real towers and bridges with traffic driving on the left, get out and walk among pedestrians on real footpaths, race a 3.7 km lap round Marina Bay, and shake off police chases. Keyboard or touch controls.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -77,6 +77,15 @@ h1 span{color:var(--sun)}
 #tDrift{right:24px;bottom:16px;width:62px;height:62px;font-size:12px}
 #tPause{top:12px;right:194px;width:44px;height:44px;border-radius:10px}
 #tCam{top:64px;right:194px;width:44px;height:44px;border-radius:10px;font-size:12px}
+#tDoor{right:130px;bottom:128px;width:64px;height:64px;font-size:12px;line-height:1.1;background:var(--teal)}
+#tDoor.dim{opacity:.4}
+#touch.foot #tGas,#touch.foot #tBrake,#touch.foot #tDrift{display:none}
+#touch.foot #tDoor{right:24px;bottom:28px;width:78px;height:78px;font-size:14px}
+#touch.foot #steerknob{width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%}
+#hint{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);font:800 16px Figtree,sans-serif;background:rgba(14,8,22,.78);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px 14px;white-space:nowrap}
+#hint[hidden]{display:none}
+.say{position:absolute;transform:translate(-50%,-100%);background:rgba(255,244,234,.94);color:#120c1c;font:800 14px Figtree,sans-serif;padding:4px 9px;border-radius:10px;white-space:nowrap}
+.say[hidden]{display:none}
 @media (pointer:coarse){#spdp{right:auto;left:12px;bottom:auto;top:118px;padding:6px 10px}#spd{font-size:30px}#loc{top:186px;left:12px;bottom:auto;transform:none;text-align:left;max-width:44vw;padding:4px 8px}}
 @media (max-width:700px),(max-height:500px){
   #mini{width:118px;height:118px}#tPause,#tCam{right:140px}#tl{min-width:0}#cash{font-size:20px}#stars{font-size:15px}
@@ -94,6 +103,7 @@ h1 span{color:var(--sun)}
   <div class="panel" id="spdp"><span id="spd">0</span><small>km/h</small></div>
   <div id="race" hidden></div>
   <div id="banner" hidden></div>
+  <div id="hint" hidden></div>
 </div>
 <div id="touch" hidden>
   <div id="steerzone"></div><div id="steerknob"><i></i></div>
@@ -102,6 +112,7 @@ h1 span{color:var(--sun)}
   <button class="tb" id="tDrift" aria-label="handbrake">DRIFT</button>
   <button class="tb" id="tPause" aria-label="pause">II</button>
   <button class="tb" id="tCam" aria-label="change camera">CAM</button>
+  <button class="tb" id="tDoor" aria-label="get out of or into a car">GET OUT</button>
 </div>
 <div class="over" id="load">
   <h1>LION CITY <span>3D</span></h1>
@@ -112,20 +123,22 @@ h1 span{color:var(--sun)}
   <div class="card">
     <h1>LION CITY <span>3D</span></h1>
     <div class="sub">Marina Bay + CBD · real streets at 1:1 scale</div>
-    <p class="lede">A first look at the 3D version: about 3.8 × 3.5 km of Singapore's city centre, built from OpenStreetMap, at blue hour in the rain. Drive, race the bay, and shake off the police. Story mode and jobs are in the 2D game for now.</p>
+    <p class="lede">A first look at the 3D version: about 3.8 × 3.5 km of Singapore's city centre, built from OpenStreetMap, at blue hour in the rain. Drive, race the bay, get out and walk among the crowds, and shake off the police. Story mode and jobs are in the 2D game for now.</p>
     <button class="btn" id="go">DRIVE</button>
     <div class="keys">
       <div><b>W / ↑</b> accelerate</div>
       <div><b>S / ↓</b> brake, reverse</div>
       <div><b>A D / ← →</b> steer</div>
       <div><b>Space</b> handbrake drift</div>
+      <div><b>F</b> get out, get in</div>
+      <div><b>Shift</b> sprint on foot</div>
       <div><b>C</b> camera</div>
       <div><b>R</b> back on the road</div>
       <div><b>H</b> horn</div>
       <div><b>M</b> mute</div>
       <div><b>P / Esc</b> pause</div>
     </div>
-    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. Turn your phone sideways for the best view.</div>
+    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. Turn your phone sideways for the best view.</div>
     <div class="links"><a class="ghost" href="../index.html">← Play the full 2D game</a></div>
     <div class="note">Graphics quality is set for this device; switch it in the pause menu. Best time and cash save in this browser only.</div>
   </div>

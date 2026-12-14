@@ -89,6 +89,31 @@ export function loadCity(data) {
   C.plaza = data.plaza.map(toPoly);
   C.paths = data.paths.map(p => ({ pts: pts2(p.p), w: p.w, br: p.br }));
   C.inWater = (x, z) => inWaterPoly(x, z) && !onDeck(x, z) && C.roadAt(x, z, 1.5) === null;
+  // pavements: OpenStreetMap maps footpaths along only some streets, so every ordinary street (trunk down to residential, at
+  // ground level, not a bridge) gets one on each side, 1.4 m past the kerb, cut wherever it would meet a building, water,
+  // another road or a mapped footpath. People walk them, and they're drawn like the mapped ones.
+  const PC = 20, pathGrid = new Map();
+  for (const p of C.paths) for (let i = 1; i < p.pts.length; i++) {
+    const [ax, az] = p.pts[i - 1], [bx, bz] = p.pts[i];
+    for (let ix = Math.floor(Math.min(ax, bx) / PC) - 1; ix <= Math.floor(Math.max(ax, bx) / PC) + 1; ix++)
+      for (let iz = Math.floor(Math.min(az, bz) / PC) - 1; iz <= Math.floor(Math.max(az, bz) / PC) + 1; iz++) { const k = key(ix, iz); (pathGrid.get(k) || pathGrid.set(k, []).get(k)).push([ax, az, bx, bz, p.w / 2]); }
+  }
+  const nearPath = (x, z) => (pathGrid.get(key(Math.floor(x / PC), Math.floor(z / PC))) || []).some(q => segDist(x, z, q[0], q[1], q[2], q[3]).d < q[4] + 2);
+  for (const e of C.edges) {
+    if (e.k < 1 || e.k > 5 || e.br || e.l) continue;
+    for (const side of [1, -1]) {
+      const L = offsetLine(e.pts, side * (e.w / 2 + 1.4)); let run = [];
+      const flush = () => { if (run.length >= 3) C.paths.push({ pts: run, w: 2.2, br: 0 }); run = []; };
+      for (let i = 1; i < L.length; i++) {
+        const [ax, az] = L[i - 1], [bx, bz] = L[i], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 5));
+        for (let j = i === 1 ? 0 : 1; j <= n; j++) {
+          const x = ax + (bx - ax) * j / n, z = az + (bz - az) * j / n;
+          if (C.inBuilding(x, z) || C.inWater(x, z) || C.roadAt(x, z, .4) || nearPath(x, z)) flush(); else run.push([x, z]);
+        }
+      }
+      flush();
+    }
+  }
   // parapets where bridges cross water, so a car can't slide off a bridge into the bay (kept 5 m clear of each end for side roads)
   C.parapets = [];
   for (const e of C.edges) {
@@ -363,6 +388,9 @@ export function buildCityMeshes(C, scene, q) {
   const styles = [windowTextures(0), windowTextures(1), windowTextures(2)];
   const wallMats = styles.map((s, i) => new THREE.MeshStandardMaterial({ map: s.map, emissiveMap: s.emi, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true,
     roughness: i === 0 ? .25 : .8, metalness: i === 0 ? .55 : 0, envMapIntensity: i === 0 ? 1.4 : .5 }));
+  for (const m of wallMats) m.onBeforeCompile = sh => { // a lit window right beside the camera is a soft glow, not a floodlight (it's the far ones that make the skyline)
+    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= mix(.3, 1., smoothstep(6., 32., length(vViewPosition)));');
+  };
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x55545a, roughness: .9, vertexColors: true });
   const chunks = new Map(), CH = 500, beacons = [];
   for (const b of C.buildings) {
@@ -446,9 +474,10 @@ export function buildCityMeshes(C, scene, q) {
     }
   });
   const nT = Math.max(1, trees.length);
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.25, .4, 4, 5).translate(0, 2, 0), new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 1 }), nT);
-  const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1).scale(4.2, 2.1, 4.2).translate(0, 5.4, 0), new THREE.MeshStandardMaterial({ color: 0x2f5636, roughness: .9 }), nT);
-  trees.forEach(([x, z], i) => { const s = .7 + rand() * .6; Q.setFromAxisAngle(Y, rand() * 6.28); M.compose(P3.set(x, 0, z), Q, new THREE.Vector3(s, s, s)); trunk.setMatrixAt(i, M); crown.setMatrixAt(i, M); });
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(.25, .4, 4.6, 5).translate(0, 2.3, 0), new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 1 }), nT);
+  const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1).scale(4.2, 2.1, 4.2).translate(0, 6, 0), new THREE.MeshStandardMaterial({ color: 0x2f5636, roughness: .9 }), nT);
+  // canopies start 3.5 m up or more, above a person on the pavement and the camera behind them
+  trees.forEach(([x, z], i) => { const s = .7 + rand() * .6, sy = .9 + rand() * .4; Q.setFromAxisAngle(Y, rand() * 6.28); M.compose(P3.set(x, 0, z), Q, new THREE.Vector3(s, sy, s)); trunk.setMatrixAt(i, M); crown.setMatrixAt(i, M); });
   trunk.count = crown.count = trees.length;
   root.add(trunk, crown);
 

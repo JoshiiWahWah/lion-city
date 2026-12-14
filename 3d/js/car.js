@@ -17,13 +17,13 @@ function extrudeProfile(pts, width, bevel) {
   g.translate(0, 0, -(width - bevel * 2) / 2);
   return g.index ? g.toNonIndexed() : g;
 }
-function paint(geo, rgb) {
+export function paint(geo, rgb) {
   const n = geo.attributes.position.count, c = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) c.set(rgb, i * 3);
   geo.setAttribute('color', new THREE.BufferAttribute(c, 3)); geo.deleteAttribute('uv');
   return geo;
 }
-function merge(geos) {
+export function merge(geos) {
   const total = geos.reduce((s, g) => s + g.attributes.position.count, 0), out = new THREE.BufferGeometry();
   for (const name of ['position', 'normal', 'color']) {
     const arr = new Float32Array(total * 3); let o = 0;
@@ -114,6 +114,7 @@ export class Car {
     if (this.throttle > 0 && vf < -.3) vf = Math.min(0, vf + S.brake * dt);
     vf -= vf * (.12 + (off ? .5 : 0)) * dt + Math.sign(vf) * Math.min(Math.abs(vf), .35 * dt);
     if (this.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5 * dt);
+    if (this.parked) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt); // nobody in it: handbrake on, in gear
     const grip = this.hand ? 1.6 : S.grip * (this.wet ? .78 : 1) * (off ? .7 : 1);
     vr *= Math.exp(-grip * dt);
     // steering eases in, and tightens less at speed

@@ -1,11 +1,12 @@
 // Lion City 3D: Marina Bay + CBD at true scale. Drive, race the bay, shake the police.
 import * as THREE from 'three';
-import { loadCity, buildCityMeshes, edgePose, route, segDist, glowTexture } from './city.js';
+import { loadCity, buildCityMeshes, edgePose, route, segDist, glowTexture, wallContacts } from './city.js';
 import { setupFx } from './fx.js';
 import { Car, barMats } from './car.js';
 import { Traffic, Police, collideAll } from './ai.js';
 import { Hud, setupTouch } from './hud.js';
 import { Sound } from './sound.js';
+import { People, Walker } from './people.js';
 
 const $ = id => document.getElementById(id);
 const SAVE = 'lioncity3d.v1';
@@ -13,10 +14,12 @@ const touch = matchMedia('(pointer: coarse)').matches;
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })();
 const quality = saved.qualityPick || (touch || Math.min(screen.width, screen.height) < 700 ? 'low' : 'high'); // auto unless the player chose
 const Q = {
-  high: { mirror: 1024, rain: 9000, trees: 2600, traffic: 55, police: 6, pr: Math.min(devicePixelRatio, 2), samples: 4, far: 3200 },
-  low: { mirror: 0, rain: 3000, trees: 900, traffic: 26, police: 4, pr: Math.min(devicePixelRatio, 1.25), samples: 0, far: 2000 },
+  high: { mirror: 1024, rain: 9000, trees: 2600, traffic: 55, police: 6, peds: 240, pr: Math.min(devicePixelRatio, 2), samples: 4, far: 3200 },
+  low: { mirror: 0, rain: 3000, trees: 900, traffic: 26, police: 4, peds: 100, pr: Math.min(devicePixelRatio, 1.25), samples: 0, far: 2000 },
 }[quality];
-const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted };
+const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false };
+// which Cheng: the 2D game's saved pick (0 male, 1 female)
+const look = (() => { try { const c = JSON.parse(localStorage.getItem('lioncity.v1')).char; return c === 1 ? 1 : 0; } catch { return 0; } })();
 const save = (pick = saved.qualityPick) => localStorage.setItem(SAVE, JSON.stringify({ qualityPick: pick, cash: Math.floor(G.cash), best: G.best, muted: G.muted }));
 
 // ------------------------------------------------------------------ boot
@@ -47,8 +50,11 @@ async function fetchMap(url) {
 }
 const frameWait = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
-let C, fx, hud, traffic, police, player, city, headlight, race;
-window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return player; }, get race() { return race; }, get traffic() { return traffic; }, get police() { return police; }, addHeat: (n, w) => addHeat(n, w) }; // handle for testing in the console
+let C, fx, hud, traffic, police, player, city, headlight, race, people, walker;
+let parked = []; // cars the player got out of and left behind
+const focus = () => G.foot ? walker : player; // whoever the camera, traffic and police follow
+window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return player; }, get race() { return race; }, get traffic() { return traffic; }, get police() { return police; },
+  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, addHeat: (n, w) => addHeat(n, w), toggleFoot: () => toggleFoot() }; // handle for testing in the console
 (async () => {
   try {
     const data = await fetchMap('data/marina-cbd.json');
@@ -62,10 +68,13 @@ window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return p
     player = new Car('sports', '#c4c8ce', scene); // the grey sports car from the 2D game, a shade lighter to read at night
     headlight = new THREE.SpotLight(0xfff1dc, 500, 80, .55, .55, 1.5); headlight.position.set(1.6, 1, 0); headlight.target.position.set(18, 0, 0);
     player.mesh.add(headlight, headlight.target);
+    people = new People(C, scene, Q.peds, camera);
+    walker = new Walker(scene, look);
     race = setupRace();
     spawnAtStart();
     for (let i = 0; i < Q.traffic; i++) traffic.spawn(player.x, player.z, i % 10 === 9);
-    if (touch) setupTouch(input, togglePause, cycleCam);
+    people.fill(player.x, player.z);
+    if (touch) setupTouch(input, togglePause, cycleCam, toggleFoot);
     renderer.compile(scene, camera);
     $('load').hidden = true; $('title').hidden = false; $('go').focus();
     requestAnimationFrame(frame);
@@ -146,7 +155,7 @@ function raceStop(msg, sub) { race.on = false; race.count = 0; race.gate.visible
 function raceUpdate(dt) {
   if (!race) return;
   if (!race.on) {
-    if (G.heat === 0 && !G.busy && Math.hypot(player.x - race.start[0], player.z - race.start[1]) < 8 && player.speed < 14) raceStart();
+    if (G.heat === 0 && !G.busy && !G.foot && Math.hypot(player.x - race.start[0], player.z - race.start[1]) < 8 && player.speed < 14) raceStart();
     return;
   }
   if (race.count > 0) {
@@ -173,7 +182,7 @@ function raceUpdate(dt) {
 const fmt = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`;
 
 // ------------------------------------------------------------------ input
-const keys = new Set(), input = { tSteer: 0, tGas: 0, tBrake: 0, tHand: 0 };
+const keys = new Set(), input = { tSteer: 0, tGas: 0, tBrake: 0, tHand: 0, tMoveX: 0, tMoveY: 0 };
 addEventListener('keydown', e => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
   if (e.repeat) return;
@@ -181,9 +190,10 @@ addEventListener('keydown', e => {
   if (!G.playing) return;
   if (e.code === 'KeyC') cycleCam();
   if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
-  if (e.code === 'KeyR' && !G.paused) resetCar();
+  if (e.code === 'KeyR' && !G.paused && !G.foot) resetCar();
+  if (e.code === 'KeyF') toggleFoot();
   if (e.code === 'KeyM') { G.muted = !G.muted; sound.setMuted(G.muted); save(); hud.banner(G.muted ? 'Sound off' : 'Sound on', '', 1.2); }
-  if (e.code === 'KeyH') sound.horn(true);
+  if (e.code === 'KeyH' && !G.foot) sound.horn(true);
 });
 addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyH') sound.horn(false); });
 addEventListener('blur', () => keys.clear());
@@ -193,7 +203,56 @@ function cycleCam() { G.cam = (G.cam + 1) % 3; }
 function togglePause() { if (!G.playing) return; G.paused = !G.paused; $('pause').hidden = !G.paused; if (G.paused) $('resume').focus(); }
 function resetCar() { if (player.speed > 4 || G.busy) return; placeOnRoad(player, G.safe); }
 
-$('go').addEventListener('click', () => { $('title').hidden = true; $('hud').hidden = false; $('touch').hidden = !touch; G.playing = true; sound.start(); hud.banner('MARINA BAY', 'Pull up in the gold light ahead to start the Bayfront sprint.', 4.5); });
+// ------------------------------------------------------------------ on foot: get out (driver's door is on the right, Singapore cars are right-hand drive), get in, carjack
+function toggleFoot() {
+  if (!G.playing || G.paused || G.busy || (race && race.count > 0)) return;
+  if (G.foot) enterCar(); else exitCar();
+}
+const reachable = (car, x, z) => { const dx = x - car.x, dz = z - car.z, c = Math.cos(car.a), s = Math.sin(car.a); return Math.abs(dx * c + dz * s) < 3.6 && Math.abs(-dx * s + dz * c) < 2.6; };
+function nearestCar() { // the closest car Cheng can get into: your own, any parked one, traffic, or a police car
+  const all = [player, ...parked, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car)];
+  let best = null, bd = 1e9;
+  for (const c of all) { if (!reachable(c, walker.x, walker.z)) continue; const d = Math.hypot(c.x - walker.x, c.z - walker.z); if (d < bd) { bd = d; best = c; } }
+  return best;
+}
+function exitCar() {
+  const c = player, sp = c.speed, s = Math.sin(c.a), k = Math.cos(c.a);
+  let spot = null;
+  for (const [side, back] of [[1, 0], [-1, 0], [0, -1], [0, 1]]) { // right door, left door, behind, in front
+    const x = c.x - s * side * 1.5 + k * back * 3.4, z = c.z + k * side * 1.5 + s * back * 3.4;
+    if (!C.inWater(x, z) && !C.inBuilding(x, z) && !wallContacts(C, x, z, .35, []).length) { spot = { x, z }; break; }
+  }
+  if (!spot) { hud.banner('No room to get out', '', 1.2); return; }
+  if (race && race.on) raceStop('RACE OVER', 'You got out of the car.');
+  walker.place(spot.x, spot.z, c.a); walker.hp = Math.max(walker.hp, 1);
+  if (sp > 8) { walker.knock(c.vx * .5, c.vz * .5, 1.2); walker.hp -= Math.min(40, (sp - 8) * 2.5); sound.knock(sp); } // bailed out at speed
+  c.rolling = sp > .5; c.throttle = 0; c.steer = 0; c.hand = false; c.brake = 0; c.mesh.userData.brake.visible = false;
+  G.foot = true; walker.mesh.visible = true; walker.sync(); headlight.visible = false; // engine and lights off
+}
+function enterCar() {
+  const c = nearestCar();
+  if (!c) { hud.banner('No car close enough', '', 1.2); return; }
+  if (c.hp <= 0) { hud.banner("That car's a wreck", '', 1.2); return; }
+  const t = traffic.list.find(o => o.car === c), cop = police.list.find(o => o.car === c);
+  if (t) {
+    traffic.take(c); people.driverOut(c, t.police ? 'Eh! Police car!' : 'Oi! My car!');
+    if (t.police) crime(2, 'You stole a police car.'); else crime(1, 'Carjacking.');
+  } else if (cop) { police.list.splice(police.list.indexOf(cop), 1); c.kin = false; crime(2, 'You stole a police car.'); }
+  if (c !== player) { parked = parked.filter(o => o !== c); parked.push(player); player = c; player.mesh.add(headlight, headlight.target); trimParked(); }
+  player.rolling = player.parked = false; player.vx *= .2; player.vz *= .2;
+  G.foot = false; walker.mesh.visible = false; headlight.visible = true; sound.knock(3);
+}
+function trimParked() { // keep a few left-behind cars about, not every one
+  parked = parked.filter(c => { const far = Math.hypot(c.x - focus().x, c.z - focus().z) > 600; if (far) c.dispose(scene); return !far; });
+  while (parked.length > 6) parked.shift().dispose(scene);
+}
+// a crime: heat (once every 1.5 s at most, like the 2D game) and everyone nearby runs
+function crime(n, why) {
+  const f = focus(); people.scare(f.x, f.z, 50);
+  if (G.heatCd > 0) return; G.heatCd = 1.5; addHeat(n, why);
+}
+
+$('go').addEventListener('click', () => { $('title').hidden = true; $('hud').hidden = false; $('touch').hidden = !touch; G.playing = true; sound.start(); hud.banner('MARINA BAY', `Pull up in the gold light ahead to start the Bayfront sprint. ${touch ? 'GET OUT' : 'F'} to go on foot.`, 4.5); });
 $('resume').addEventListener('click', togglePause);
 $('qual').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'} (tap to switch)`;
 $('qual').addEventListener('click', () => { save(quality === 'high' ? 'low' : 'high'); location.reload(); });
@@ -210,7 +269,9 @@ function setback(title, sub, fine, where) {
   hud.banner(title, sub, 3, 'bad'); $('fade').classList.add('on');
   setTimeout(() => {
     G.cash = Math.max(0, G.cash - fine); G.heat = 0; G.escapeT = G.bustT = 0; police.clear();
-    player.hp = 100; if (where) player.place(where.x, where.z, where.a); else placeOnRoad(player, G.safe);
+    if (G.foot) { G.foot = false; walker.mesh.visible = false; headlight.visible = true; player.parked = false; where = where || G.safe; } // back in your car
+    player.hp = 100; walker.hp = 100; player.rolling = false; if (where) player.place(where.x, where.z, where.a); else placeOnRoad(player, G.safe);
+    people.clear(); people.fill(player.x, player.z);
     G.camYaw = player.a; save();
     $('fade').classList.remove('on'); G.busy = false;
   }, 1600);
@@ -219,7 +280,8 @@ function addHeat(n, why) {
   const was = G.heat; G.heat = Math.min(5, Math.max(G.heat, 0) + n); G.escapeT = 0;
   if (was === 0 && G.heat > 0) {
     hud.banner('POLICE!', why, 2.5, 'bad');
-    for (const t of traffic.list.slice()) if (t.police && Math.hypot(t.car.x - player.x, t.car.z - player.z) < 260) { traffic.list.splice(traffic.list.indexOf(t), 1); police.adopt(t.car); }
+    const f = focus();
+    for (const t of traffic.list.slice()) if (t.police && Math.hypot(t.car.x - f.x, t.car.z - f.z) < 260) { traffic.take(t.car); police.adopt(t.car); }
   }
 }
 
@@ -238,72 +300,124 @@ function frame(now) {
   fx.composer.render();
 }
 
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const allCars = () => [player, ...parked, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car)];
+const tEl = touch ? { root: $('touch'), door: $('tDoor') } : null;
 function step(dt) {
   G.t += dt;
   // controls
-  const steer = Math.max(-1, Math.min(1, down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') + input.tSteer));
   const lock = G.busy || (race && race.count > 0);
-  player.throttle = lock ? 0 : Math.max(down('KeyW', 'ArrowUp'), input.tGas);
-  player.brake = lock ? 1 : Math.max(down('KeyS', 'ArrowDown'), input.tBrake);
-  player.hand = !lock && (down('Space') || input.tHand) > 0;
-  player.steer = steer;
+  const kx = down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), ky = down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown');
+  player.parked = G.foot && !player.rolling; // the car you left rolls to a stop, then stays put (brake would mean reverse)
+  if (G.foot) { player.throttle = 0; player.brake = 0; player.hand = false; player.steer = 0; }
+  else {
+    player.throttle = lock ? 0 : Math.max(down('KeyW', 'ArrowUp'), input.tGas);
+    player.brake = lock ? 1 : Math.max(down('KeyS', 'ArrowDown'), input.tBrake);
+    player.hand = !lock && (down('Space') || input.tHand) > 0;
+    player.steer = clamp(kx + input.tSteer, -1, 1);
+  }
   // physics in fixed steps
   acc += dt; let n = 0;
   while (acc >= 1 / 120 && n++ < 8) {
     acc -= 1 / 120;
-    const hit = player.step(1 / 120, C, C.roadAt(player.x, player.z, 1) !== null);
+    const ox = player.x, oz = player.z, hit = player.step(1 / 120, C, C.roadAt(player.x, player.z, 1) !== null);
     if (hit > 4) sound.knock(hit);
+    if (G.foot && C.inWater(player.x, player.z)) { player.x = ox; player.z = oz; player.vx = player.vz = 0; } // an empty car stops at the water's edge
     const { x0, z0, x1, z1 } = C.bounds; // the edge of the map is a wall for now
     if (player.x < x0 + 5 || player.x > x1 - 5) { player.x = Math.max(x0 + 5, Math.min(x1 - 5, player.x)); player.vx *= -.3; }
     if (player.z < z0 + 5 || player.z > z1 - 5) { player.z = Math.max(z0 + 5, Math.min(z1 - 5, player.z)); player.vz *= -.3; }
   }
   acc = Math.min(acc, 1 / 120);
   player.sync();
-  traffic.update(dt, player, police.list.map(c => c.car).concat(player));
-  police.update(dt, player, G.heat);
-  for (const h of collideAll(player, traffic, police)) {
+  if (player.rolling && player.speed < .5) player.rolling = false;
+  for (const c of parked) { // cars you left behind settle where they stopped
+    c.throttle = 0; c.brake = 0; c.steer = 0; c.hand = false; c.parked = !c.rolling;
+    const ox = c.x, oz = c.z; c.step(dt, C, C.roadAt(c.x, c.z, 1) !== null);
+    if (C.inWater(c.x, c.z)) { c.x = ox; c.z = oz; c.vx = c.vz = 0; c.sync(); }
+    if (c.rolling && c.speed < .5) c.rolling = false;
+  }
+  // Cheng on foot
+  if (G.foot) {
+    const mx = clamp(kx + input.tMoveX, -1, 1), my = clamp(ky - input.tMoveY, -1, 1);
+    const hit = walker.step(dt, C, people.net, lock ? 0 : mx, lock ? 0 : my, down('ShiftLeft', 'ShiftRight') > 0 || Math.hypot(input.tMoveX, input.tMoveY) > .92, G.camYaw, allCars()); // Shift, or the stick pushed to its edge
+    if (hit) { walker.hp -= Math.min(45, 6 + (hit - 3) * 4); sound.knock(hit); }
+    walker.sync();
+  }
+  const f = focus();
+  const blockers = police.list.map(c => c.car).concat(player, parked, people.onRoad(), G.foot && C.roadAt(walker.x, walker.z, 0) ? [walker] : []);
+  traffic.update(dt, f, blockers);
+  police.update(dt, f, G.heat);
+  for (const h of collideAll([player, ...parked], traffic, police)) {
     if (h.a !== player) continue;
     if (h.impact > 3) { player.hp -= (h.impact - 3) * 2.4; sound.knock(h.impact); }
-    if (h.fault <= 1) continue; // they hit you: no blame
+    if (G.foot || h.fault <= 1) continue; // they hit you, or nobody's driving: no blame
     if (h.b.type === 'police' && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; addHeat(1, 'You rammed a police car.'); }
     else if (h.impact > 7 && G.heat === 0 && !G.busy && traffic.list.concat(police.list).some(o => (o.police || o.active !== undefined) && Math.hypot(o.car.x - player.x, o.car.z - player.z) < 90)) addHeat(1, 'Hit-and-run in front of the police.');
   }
+  // pedestrians: walk, wait to cross, get out of the way, or get knocked down
+  const pedHit = people.update(dt, f.x, f.z, allCars(), G.foot ? null : player, G.foot ? walker : null);
+  if (pedHit > 0 && !G.busy) { sound.knock(pedHit * .6); crime(1, 'You knocked someone down.'); }
   G.heatCd -= dt;
   // speeding past a patrol car
-  if (G.heat === 0 && !G.busy && player.speed > 100 / 3.6 && traffic.list.some(t => t.police && Math.hypot(t.car.x - player.x, t.car.z - player.z) < 45)) addHeat(1, `Caught doing ${Math.round(player.speed * 3.6)} km/h.`);
+  if (G.heat === 0 && !G.busy && !G.foot && player.speed > 100 / 3.6 && traffic.list.some(t => t.police && Math.hypot(t.car.x - player.x, t.car.z - player.z) < 45)) addHeat(1, `Caught doing ${Math.round(player.speed * 3.6)} km/h.`);
   // police pressure, escape and arrest
   if (G.heat > 0 && !G.busy) {
     const active = police.list.filter(c => c.active);
     G.spawnT -= dt;
-    if (active.length < Math.min(Q.police, G.heat + 1) && G.spawnT <= 0) { G.spawnT = 2; police.spawnNear(player.x, player.z, traffic.spawnEdges); }
-    const near = active.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - player.x, c.car.z - player.z)), 1e9);
+    if (active.length < Math.min(Q.police, G.heat + 1) && G.spawnT <= 0) { G.spawnT = 2; police.spawnNear(f.x, f.z, traffic.spawnEdges); }
+    const near = active.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)), 1e9);
     G.escapeT = near > 240 ? G.escapeT + dt : 0;
     if (G.escapeT > 10) { G.escapeT = 0; G.heat--; if (G.heat === 0) { hud.banner('LOST THEM', 'Heat is off.', 2.5); for (const c of police.list) c.active = false; } }
-    G.bustT = near < 10 && player.speed < 1.5 ? G.bustT + dt : Math.max(0, G.bustT - dt);
+    G.bustT = near < 10 && (G.foot || player.speed < 1.5) ? G.bustT + dt : Math.max(0, G.bustT - dt); // on foot, a police car alongside you is enough
     if (G.bustT > 2.5) setback('KENA CAUGHT', `The police took 10% of your cash.`, Math.floor(G.cash * .1));
   }
-  if (!G.busy && player.hp <= 0) setback('DIE LIAO', 'Car wrecked. Hospital bill: 10% of your cash.', Math.floor(G.cash * .1));
-  if (!G.busy && C.inWater(player.x, player.z)) setback('SPLASH!', 'Into the bay. Tow and dry-out: $100.', 100, G.safe);
+  if (!G.busy && !G.foot && player.hp <= 0) setback('DIE LIAO', 'Car wrecked. Hospital bill: 10% of your cash.', Math.floor(G.cash * .1));
+  if (!G.busy && G.foot && walker.hp <= 0) setback('DIE LIAO', 'Hospital bill: 10% of your cash.', Math.floor(G.cash * .1));
+  if (!G.busy && !G.foot && C.inWater(player.x, player.z)) setback('SPLASH!', 'Into the bay. Tow and dry-out: $100.', 100, G.safe);
   // remember a safe spot to come back to
-  if (!G.busy && G.t - (G.safeT || 0) > 1 && player.speed > 3) {
+  if (!G.busy && !G.foot && G.t - (G.safeT || 0) > 1 && player.speed > 3) {
     const r = C.roadAt(player.x, player.z, 0);
     if (r && !C.inWater(player.x, player.z)) { G.safe = { x: player.x, z: player.z, a: player.a }; G.safeT = G.t; }
   }
   raceUpdate(dt);
-  // camera: chase, far chase, bumper
-  const sp = player.speed, mode = G.cam;
-  G.camYaw += Math.atan2(Math.sin(player.a - G.camYaw), Math.cos(player.a - G.camYaw)) * Math.min(1, dt * (mode === 2 ? 20 : 4));
-  const back = [8.5 + sp * .06, 15 + sp * .08, -1.0][mode], up = [3.1, 6.6, 1.25][mode];
-  fwdV.set(Math.cos(G.camYaw), 0, Math.sin(G.camYaw));
-  camWant.set(player.x - fwdV.x * back, up, player.z - fwdV.z * back);
-  if (mode === 2) camera.position.copy(camWant); else camera.position.lerp(camWant, 1 - Math.exp(-dt * 7));
-  camTarget.set(player.x + fwdV.x * (mode === 2 ? 20 : 5), mode === 2 ? 1.1 : 1.4, player.z + fwdV.z * (mode === 2 ? 20 : 5));
-  camera.lookAt(camTarget);
-  const fov = 60 + Math.min(16, sp * .3);
-  if (Math.abs(camera.fov - fov) > .05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  // camera
+  const mode = G.cam, sp = f.speed;
+  if (G.foot) { // over the shoulder; it swings round behind you when you walk forwards, not when you sidestep
+    const rel = wrapA(walker.a - G.camYaw), follow = walker.speed > .5 ? Math.max(0, Math.cos(rel)) * 2.2 : 0;
+    G.camYaw += rel * Math.min(1, dt * follow);
+    const back = [4.4, 8, 2.6][mode], up = [2.1, 4, 1.75][mode], side = mode === 2 ? .55 : 0, cx = Math.cos(G.camYaw), cz = Math.sin(G.camYaw);
+    camWant.set(walker.x - cx * back - cz * side, walker.y + up, walker.z - cz * back + cx * side);
+    for (let i = 1; i <= 8; i++) { // don't put the camera inside a building
+      const t = i / 8, px = walker.x + (camWant.x - walker.x) * t, pz = walker.z + (camWant.z - walker.z) * t;
+      if (C.inBuilding(px, pz)) { const k = Math.max(.15, (i - 1.5) / 8); camWant.set(walker.x + (camWant.x - walker.x) * k, camWant.y, walker.z + (camWant.z - walker.z) * k); break; }
+    }
+    camera.position.lerp(camWant, 1 - Math.exp(-dt * 8));
+    camTarget.set(walker.x + cx * 1.2 - cz * side, walker.y + 1.5, walker.z + cz * 1.2 + cx * side);
+    camera.lookAt(camTarget);
+    if (Math.abs(camera.fov - 60) > .05) { camera.fov += (60 - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  } else { // chase, far chase, bumper
+    G.camYaw += Math.atan2(Math.sin(player.a - G.camYaw), Math.cos(player.a - G.camYaw)) * Math.min(1, dt * (mode === 2 ? 20 : 4));
+    const back = [8.5 + sp * .06, 15 + sp * .08, -1.0][mode], up = [3.1, 6.6, 1.25][mode];
+    fwdV.set(Math.cos(G.camYaw), 0, Math.sin(G.camYaw));
+    camWant.set(player.x - fwdV.x * back, up, player.z - fwdV.z * back);
+    if (mode === 2) camera.position.copy(camWant); else camera.position.lerp(camWant, 1 - Math.exp(-dt * 7));
+    camTarget.set(player.x + fwdV.x * (mode === 2 ? 20 : 5), mode === 2 ? 1.1 : 1.4, player.z + fwdV.z * (mode === 2 ? 20 : 5));
+    camera.lookAt(camTarget);
+    const fov = 60 + Math.min(16, sp * .3);
+    if (Math.abs(camera.fov - fov) > .05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
+  }
   // hud and sound
-  const near = police.list.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - player.x, c.car.z - player.z)), 1e9);
-  sound.update(sp, player.throttle, G.heat > 0 && police.list.length > 0, near, G.t);
-  hud.update(player, G.heat, G.cash, dt);
-  hud.minimap(player, police.list, race && race.on && race.count <= 0 ? race.cps[race.i] : null, race && !race.on ? race.start : null);
+  const near = police.list.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)), 1e9);
+  sound.update(G.foot ? 0 : sp, G.foot ? 0 : player.throttle, G.heat > 0 && police.list.length > 0, near, G.t, !G.foot);
+  hud.update(f, G.heat, G.cash, dt);
+  hud.minimap(f, police.list, race && race.on && race.count <= 0 ? race.cps[race.i] : null, race && !race.on ? race.start : null);
+  hud.speech(people.speakers(f.x, f.z, 3), camera);
+  const canEnter = G.foot && !G.busy && !!nearestCar();
+  hud.hint(canEnter && !touch ? 'F · get in' : '');
+  if (tEl) {
+    if (tEl.root.classList.contains('foot') !== G.foot) tEl.root.classList.toggle('foot', G.foot);
+    const label = G.foot ? 'GET IN' : 'GET OUT';
+    if (tEl.door.textContent !== label) tEl.door.textContent = label;
+    tEl.door.classList.toggle('dim', G.foot && !canEnter);
+  }
 }

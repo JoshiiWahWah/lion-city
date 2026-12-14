@@ -66,7 +66,9 @@ export class Traffic {
     for (let n = 0; n < 3 && this.list.length < this.max; n++) this.spawn(player.x, player.z, rand() < .1);
     for (const t of this.list) {
       const car = t.car;
-      if (Math.hypot(car.x - player.x, car.z - player.z) > 560) { t.gone = true; continue; }
+      const far = Math.hypot(car.x - player.x, car.z - player.z);
+      if (far > 560 || (t.stopT > 12 && far > 120)) { t.gone = true; continue; } // out of range, or stuck behind something out of sight
+      car.kin = !t.loose; // on rails in its lane (people don't need to jump out of its way)
       if (t.loose) { car.throttle = 0; car.brake = 1; car.hand = false; car.steer = 0; car.step(dt, C, true); continue; }
       let e = C.edges[t.ei];
       if (!t.next) t.next = this.pickNext(t);
@@ -118,6 +120,7 @@ export class Traffic {
     this.list = this.list.filter(t => { if (t.gone) t.car.dispose(this.scene); return !t.gone; });
   }
   loosen(t) { if (!t.loose) { t.loose = true; t.car.steerNow = 0; } }
+  take(car) { const i = this.list.findIndex(t => t.car === car); if (i >= 0) this.list.splice(i, 1); car.kin = false; } // carjacked: no longer traffic
   clear() { for (const t of this.list) t.car.dispose(this.scene); this.list = []; }
 }
 
@@ -186,9 +189,10 @@ export class Police {
 
 // how much faster A was closing on B than B on A, before they touched: over 0 means A did the hitting
 function fault(A, B) { const dx = B.x - A.x, dz = B.z - A.z, d = Math.hypot(dx, dz) || 1; return ((A.vx + B.vx) * dx + (A.vz + B.vz) * dz) / d; }
-// all the car-to-car contacts this frame: [{a, b, impact, fault}] (a is the player when the player is involved)
-export function collideAll(player, traffic, police) {
-  const hits = [], dyn = [player, ...police.list.map(c => c.car)];
+// all the car-to-car contacts this frame: [{a, b, impact, fault}] (a is the player's car when it is involved)
+// mine: the player's car first, then any cars the player has left parked
+export function collideAll(mine, traffic, police) {
+  const hits = [], dyn = [...mine, ...police.list.map(c => c.car)];
   for (let i = 0; i < dyn.length; i++) {
     for (const t of traffic.list) { const f = fault(dyn[i], t.car), imp = collideCars(dyn[i], t.car); if (imp > 0) { traffic.loosen(t); hits.push({ a: dyn[i], b: t.car, impact: imp, fault: f, traffic: t }); } }
     for (let j = i + 1; j < dyn.length; j++) { const f = fault(dyn[i], dyn[j]), imp = collideCars(dyn[i], dyn[j]); if (imp > 0) hits.push({ a: dyn[i], b: dyn[j], impact: imp, fault: f }); }
