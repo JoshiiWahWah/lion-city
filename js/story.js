@@ -1,5 +1,5 @@
 'use strict';
-// Story mode, Act 1, from the owner's storyline: Cheng (OKI is male, SHADES is female), Ah Ma, Cousin Wing,
+// Story mode, Act 1, from the owner's storyline: Cheng (male or female), Ah Ma, Cousin Wing,
 // and the Salakau and Sakongsa gangs. Cousin Wing is an original character: the storyline's cousin came from
 // another company's game and can't appear here (see README).
 // A chapter runs as a job (Jobs.cur.id === 'story'), so death, arrest, the map and the LiftLah lock-out treat it like any job.

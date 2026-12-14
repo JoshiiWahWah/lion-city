@@ -1,8 +1,8 @@
 'use strict';
 // Game state, input, simulation, rules (heat, fines, arrests), main loop.
 const CHARS = [
-  { name: 'OKI', shirt: '#f4f2ee', logo: '#e8833a', pants: '#8f8256', hair: '#141018', skin: '#d6a179', hands: '#141414', glasses: true, messy: true },
-  { name: 'SHADES', shirt: '#fbf8f4', ruffle: true, pants: '#a28c69', hair: '#1a1414', skin: '#e2b08a', hands: '#141414', shades: true, messy: true }
+  { name: 'Cheng (male)', shirt: '#f4f2ee', logo: '#e8833a', pants: '#8f8256', hair: '#141018', skin: '#d6a179', hands: '#141414', glasses: true, messy: true },
+  { name: 'Cheng (female)', shirt: '#fbf8f4', ruffle: true, pants: '#a28c69', hair: '#1a1414', skin: '#e2b08a', hands: '#141414', shades: true, messy: true }
 ];
 // storyline characters: not playable. In the order of the cast reel; names are placeholders until the storyline names them
 const CAST = [
@@ -440,7 +440,7 @@ function startGame() {
     const b = document.createElement('button'), c = document.createElement('canvas');
     b.type = 'button'; b.setAttribute('aria-pressed', String(i === G.char));
     c.width = c.height = 192; drawBust(c, ch);
-    const s = document.createElement('small'); s.textContent = `${ch.name} · ${i ? 'female' : 'male'}`;
+    const s = document.createElement('small'); s.textContent = i ? 'female' : 'male';
     b.append(c, 'CHENG', s); // both looks are Cheng; the storyline differs (story.js)
     b.addEventListener('click', () => { G.char = i; [...box.children].forEach((x, j) => x.setAttribute('aria-pressed', String(j === i))); Story.bio(); });
     box.append(b);
