@@ -4,7 +4,7 @@ const cv = document.getElementById('game'), ctx = cv.getContext('2d');
 const Lc = document.createElement('canvas'), lctx = Lc.getContext('2d');
 const mm = document.getElementById('minimap'), mmc = mm.getContext('2d');
 const big = document.getElementById('bigmap'), bigc = big.getContext('2d');
-const mapCv = document.createElement('canvas'); mapCv.width = Math.round(WW / 4); mapCv.height = Math.round(WH / 4); W.renderMap(mapCv);
+const MB = W.bounds, mapCv = document.createElement('canvas'); mapCv.width = Math.round(MB.w / (4 * PX)); mapCv.height = Math.round(MB.h / (4 * PX)); W.renderMap(mapCv); // about 4 m a pixel
 let dpr = 1, SW = 0, SH = 0, vign = null;
 
 function resize() {
@@ -88,12 +88,9 @@ function render(dt) {
   }
   Story.draw(ctx, view);
   if (!menu && !G.car && !Life.aboard()) drawPerson(ctx, G.state === 'dead' ? Object.assign({}, P, { down: 1 }) : P, G.t, false);
-  W.drawMRT(ctx, view, Life.train, night);
-  W.drawPark(ctx, view, Life.cu, G.t);
-  W.drawPlanes(ctx, view, false);
+  W.drawMRT(ctx, view, Life.train, !!G.ride);
   W.drawTrees(ctx, view, cam);
   W.drawBuildings(ctx, view, cam, night, G.cover);
-  W.drawPlanes(ctx, view, true);
   for (const p of G.parts) { ctx.globalAlpha = Math.max(0, p.life / p.max) * .8; ctx.fillStyle = `rgb(${p.c})`; circ(ctx, p.x, p.y, p.r); }
   ctx.globalAlpha = 1;
   ctx.font = 'bold 12px Figtree,sans-serif'; ctx.textAlign = 'center';
@@ -206,9 +203,14 @@ function hud(dt) {
 }
 
 function drawMini() {
-  const S = mm.width, span = 1500, k = S / span, s = mapCv.width / WW, r = ref();
+  const S = mm.width, span = 2400, k = S / span, s = mapCv.width / MB.w, r = ref();
   mmc.save(); mmc.fillStyle = '#120c1c'; mmc.fillRect(0, 0, S, S);
-  mmc.drawImage(mapCv, (r.x - span / 2) * s, (r.y - span / 2) * s, span * s, span * s, 0, 0, S, S);
+  mmc.drawImage(mapCv, (r.x - span / 2 - MB.x) * s, (r.y - span / 2 - MB.y) * s, span * s, span * s, 0, 0, S, S);
+  // the roads drawn sharp on top of the overview
+  mmc.save(); mmc.setTransform(k, 0, 0, k, S / 2 - r.x * k, S / 2 - r.y * k); mmc.lineCap = mmc.lineJoin = 'round'; mmc.strokeStyle = '#1b1a21';
+  const near = W.inRect(W.L.edges, { x: r.x - span / 2, y: r.y - span / 2, w: span, h: span });
+  for (const e of near) { mmc.lineWidth = Math.max(1.6 / k, e.w); mmc.beginPath(); e.pts.forEach(([x, y], i) => i ? mmc.lineTo(x, y) : mmc.moveTo(x, y)); mmc.stroke(); }
+  mmc.restore();
   const dot = (x, y, c, rad, edge) => {
     let mx = (x - r.x) * k + S / 2, my = (y - r.y) * k + S / 2;
     if (edge) { mx = clamp(mx, 7, S - 7); my = clamp(my, 7, S - 7); } else if (mx < 0 || my < 0 || mx > S || my > S) return;
@@ -222,17 +224,20 @@ function drawMini() {
   mmc.restore();
 }
 function drawBig() {
-  const S = big.width, k = Math.min(S / WW, S / WH), ox = (S - WW * k) / 2, oy = (S - WH * k) / 2, r = ref();
+  const S = big.width, k = Math.min(S / MB.w, S / MB.h), ox = (S - MB.w * k) / 2 - MB.x * k, oy = (S - MB.h * k) / 2 - MB.y * k, r = ref();
   bigc.fillStyle = '#173a5a'; bigc.fillRect(0, 0, S, S);
-  bigc.drawImage(mapCv, ox, oy, WW * k, WH * k);
+  bigc.drawImage(mapCv, ox + MB.x * k, oy + MB.y * k, MB.w * k, MB.h * k);
+  bigc.strokeStyle = 'rgba(210,58,58,.85)'; bigc.lineWidth = 2; bigc.setLineDash([6, 4]); bigc.beginPath(); // the MRT line
+  W.mrt.pts.forEach(([x, y], i) => i ? bigc.lineTo(ox + x * k, oy + y * k) : bigc.moveTo(ox + x * k, oy + y * k)); bigc.stroke(); bigc.setLineDash([]);
   bigc.font = 'bold 15px Figtree,sans-serif'; bigc.textAlign = 'center';
-  for (const [n, x, y] of W.labels) {
+  for (const [n, x, y0] of W.labels) {
+    const y = n === 'Gardens by the Bay' ? y0 + 22 / k : y0; // clear of the Marina Bay label
     bigc.fillStyle = 'rgba(14,8,22,.8)'; bigc.fillText(n, ox + x * k + 1, oy + y * k + 1); bigc.fillStyle = '#fff4ea'; bigc.fillText(n, ox + x * k, oy + y * k);
   }
   for (const s of W.services) { bigc.fillStyle = SIGN[s.kind][1]; bigc.fillRect(ox + s.x * k - 5, oy + s.y * k - 5, 10, 10); }
   bigc.font = 'bold 12px Figtree,sans-serif'; bigc.textAlign = 'left';
   let lx = 14;
-  for (const [kind, name] of [['eat', 'Food'], ['mrt', 'MRT'], ['bank', 'Bank'], ['park', 'Shiokland'], ['cars', 'Car showroom']]) {
+  for (const [kind, name] of [['eat', 'Food'], ['mrt', 'MRT'], ['bank', 'Bank'], ['cars', 'Car showroom']]) {
     bigc.fillStyle = SIGN[kind][1]; bigc.fillRect(lx, S - 22, 10, 10); bigc.fillStyle = '#fff4ea'; bigc.fillText(name, lx + 14, S - 12.5);
     lx += 24 + bigc.measureText(name).width;
   }

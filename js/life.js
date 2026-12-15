@@ -1,12 +1,12 @@
 'use strict';
 // Singapore life: indicators and road offences, hawker food, the MRT, banks and their queues, COE and number plates,
-// Shiokland, LionWatch crime reports and the bubble gum check. The LiftLah gig and the gum run are jobs in missions.js.
+// LionWatch crime reports and the bubble gum check. The LiftLah gig and the gum run are jobs in missions.js.
 const COE_DAYS = 3650; // ten game years; a game day is 48 real minutes, so about 122 real days of play
 const PRICE = { renew: 8000, car: 15000, scrap: 500, ticket: 45, drink: 2, reward: 80 };
 const MEALS = { 'chicken rice': 4, 'char kway teow': 5, laksa: 6, 'nasi lemak': 4, satay: 7, 'hokkien mee': 5, 'roti prata': 3 };
 const DRINKS = ['kopi peng', 'teh tarik', 'bubble tea', 'sugarcane juice', 'bandung'];
 const CAR_COLOURS = ['#8e9096', '#1d1d22', '#f2f2f2', '#b3262e', '#2f5d8a', '#3f6b4a'];
-const USE_LABEL = { eat: 'Eat', mrt: 'MRT', bank: 'Bank', park: 'Tickets', cars: 'Cars' };
+const USE_LABEL = { eat: 'Eat', mrt: 'MRT', bank: 'Bank', cars: 'Cars' };
 const money = n => (n < 0 ? '−$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-SG');
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -24,7 +24,7 @@ G.coe = saved.coe === null ? null : saved.coe && typeof saved.coe.vrn === 'strin
   ? saved.coe : { vrn: makeVRN(), end: G.days + COE_DAYS, color: '#8e9096' };
 
 const Life = {
-  train: { s: W.mrt.stations[0].s, dir: 1, wait: 2 }, cu: 0,
+  train: { s: W.mrt.stations[0].s, dir: 1, wait: 2 },
   lane: null, laneCD: 0, sigA: 0, sigT: 0, sigDone: 0, tick: 0, busT: 0, busHit: false,
   q: null, offender: null, offT: 75, field: null, fieldT: 0, takeaway: 0, drinkName: '', coeAsked: false, saveT: 30, opts: null,
 
@@ -93,7 +93,7 @@ const Life = {
   board(from, to, fare) {
     G.cash -= fare; save();
     const dir = Math.sign(to.s - from.s);
-    Object.assign(this.train, { s: clamp(from.s - dir * 420, 0, W.mrt.len), dir, wait: 0 });
+    Object.assign(this.train, { s: clamp(from.s - dir * 2400, 0, W.mrt.len), dir, wait: 0 });
     G.ride = { kind: 'mrt', phase: 'wait', from, to, ate: false };
     feed(`Tapped in at ${from.name} · −$${fare}. Train arriving.`);
   },
@@ -101,21 +101,13 @@ const Life = {
   glide(s, dt) {
     const tr = this.train, dist = Math.abs(s - tr.s);
     if (dist < .5) { tr.s = s; return true; }
-    const step = Math.min(dist, Math.min(320, 30 + Math.sqrt(520 * dist)) * dt);
+    const step = Math.min(dist, Math.min(1400, 40 + Math.sqrt(900 * dist)) * dt); // px/s: about 150 m/s between stations, so a ride takes seconds, not minutes
     tr.s += Math.sign(s - tr.s) * step;
     return dist - step < .5;
   },
   aboard() { return !!G.ride && G.ride.phase !== 'wait'; },
   rideStep(dt) {
     const R = G.ride;
-    if (R.kind === 'coaster') {
-      const p = W.coasterAt(this.cu); P.x = p.x; P.y = p.y; P.a = p.a;
-      if ((R.t += dt) > 4 * Math.PI / 1.15) { // two laps
-        G.ride = null; P.x = R.svc.x; P.y = R.svc.y; P.hp = 100;
-        toast('SHIOK!', 'Best day out in ages · health full', '#ff7ac8'); Sfx.cash();
-      }
-      return;
-    }
     if (R.phase === 'wait') {
       if (this.glide(R.from.s, dt)) { R.phase = 'ride'; feed(`Doors closing. Next stop: ${R.to.name}.`); }
       return;
@@ -129,24 +121,14 @@ const Life = {
     }
     const p = W.mrtAt(this.train.s); P.x = p.x; P.y = p.y; P.a = p.a;
   },
-  // the train shuttles end to end on its own, and the coaster never stops
+  // the train shuttles end to end on its own
   anim(dt) {
-    this.cu += dt * 1.15;
     if (G.ride && G.ride.kind === 'mrt') return;
     const tr = this.train, stops = W.mrt.stations.map(t => t.s).sort((a, b) => a - b);
     if (tr.wait > 0) { tr.wait -= dt; return; }
     const next = tr.dir > 0 ? stops.find(s => s > tr.s + 1) : stops.filter(s => s < tr.s - 1).pop();
     if (next === undefined) { tr.dir = -tr.dir; return; }
     if (this.glide(next, dt)) { tr.wait = 3.5; if (next === stops[0] || next === stops[stops.length - 1]) tr.dir = -tr.dir; }
-  },
-
-  // ---------- Shiokland ----------
-  park(s) {
-    this.ask('SHIOKLAND', `Theme park day out. Cash ${money(G.cash)}.`, [
-      { label: 'Day ticket', sub: G.cash < PRICE.ticket ? `$${PRICE.ticket} · not enough cash` : `$${PRICE.ticket} · two laps on the coaster, health back to full`, off: G.cash < PRICE.ticket,
-        fn: () => { G.cash -= PRICE.ticket; save(); G.ride = { kind: 'coaster', phase: 'ride', t: 0, svc: s }; feed(`Ticket bought · −$${PRICE.ticket}. Hold on to your glasses.`); } },
-      { label: 'Not now', cancel: true }
-    ]);
   },
 
   // ---------- banks ----------
@@ -193,7 +175,7 @@ const Life = {
       { label: `New car, keep ${v}`, sub: G.bank < PRICE.car ? `${money(PRICE.car)} · not enough in the bank` : `${money(PRICE.car)} from your bank · new car, new COE, same plate`, off: G.bank < PRICE.car,
         fn: () => {
           G.bank -= PRICE.car; G.coe = { vrn: v, end: G.days + COE_DAYS, color: rpick(CAR_COLOURS.filter(c => c !== G.coe.color)) }; this.coeAsked = false;
-          if (mine) Object.assign(mine, { color: G.coe.color, hp: 100, wreck: false }); else this.spawnOwn(W.places.home.x - 38, W.places.home.y, 0);
+          if (mine) Object.assign(mine, { color: G.coe.color, hp: 100, wreck: false }); else { const h = W.places.homeCar; this.spawnOwn(h.x, h.y, h.a, true); }
           toast('NEW CAR', `Same plate · ${v}`, '#2bd47d'); save();
         } },
       { label: 'Scrap it', sub: `+${money(PRICE.scrap)} scrap value to your bank · the plate goes`, fn: () => this.scrap() }
@@ -206,7 +188,7 @@ const Life = {
     if (mine) { if (G.car === mine) exitCar(); G.cars = G.cars.filter(c => c !== mine); }
     G.bank += PRICE.scrap; G.coe = null; this.coeAsked = false;
     toast('SCRAPPED', `${v} is gone · +${money(PRICE.scrap)} to your bank`, '#ff8a3d');
-    feed('Need wheels again? The Jurong car showroom sells new cars.'); save();
+    feed('Need wheels again? The Kallang car showroom sells new cars.'); save();
   },
   cars(s) {
     if (G.coe) return this.ask(s.name, `You already own ${G.coe.vrn}. Its COE runs another ${this.coeLeft()}.`, [{ label: 'OK', cancel: true }]);
@@ -234,18 +216,19 @@ const Life = {
       this.sigT += dt;
       if ((this.sigDone && (this.sigDone -= dt) <= 0) || (Math.abs(wrapA(c.a - this.sigA)) > 1.2 && Math.abs(c.steer) < .2) || this.sigT > 20) { c.sig = 0; this.sigDone = 0; }
     }
-    const tx = Math.floor(c.x / TILE), ty = Math.floor(c.y / TILE), d = W.isRoad(tx, ty) ? laneDir(tx, ty) : -1;
-    let L = null;
-    if (d >= 0) { const v = d === 1 || d === 3; L = { road: (v ? 'v' : 'h') + Math.floor((v ? tx : ty) / BLK), side: (v ? tx : ty) % BLK, v }; }
+    // the lane you're in, counted across the road from its centreline; null at junctions, on turns and when slow
+    const L = c.speed > 60 ? W.laneOf(c.x, c.y, c.a) : null, was = this.lane;
     this.laneCD -= dt;
-    if (L && this.lane && L.road === this.lane.road && L.side !== this.lane.side && c.speed > 60 && this.laneCD <= 0) {
-      const step = L.side - this.lane.side, s = L.v ? -Math.sin(c.a) * step : Math.cos(c.a) * step; // + means toward the car's right
-      if (Math.abs(s) > .5) { // travelling along the road, not driving across it
-        if (c.sig === Math.sign(s)) { this.laneCD = 2.5; this.sigDone = .8; }
+    if (!L) this.lane = null;
+    else if (!was || was.e !== L.e) this.lane = { e: L.e, i: Math.floor(L.f) }; // a new stretch of road: start counting again
+    else if (Math.abs(L.f - (was.i + .5)) > .75) { // well over the lane line, not just drifting on it
+      const step = Math.sign(Math.floor(L.f) - was.i); // + means toward the car's right
+      this.lane = { e: L.e, i: Math.floor(L.f) };
+      if (this.laneCD <= 0) {
+        if (c.sig === step) { this.laneCD = 2.5; this.sigDone = .8; }
         else if (crime('signal')) { this.laneCD = 2.5; feed(`Changed lane without signalling (${Touch.on ? '◀ ▶ buttons' : 'Q / E'})`); }
       }
     }
-    this.lane = L;
     const bl = W.busLaneAt(c.x, c.y), h = G.clock / 60;
     const on = bl && (bl.full ? h >= 7.5 && h < 23 : (h >= 7.5 && h < 9.5) || (h >= 17 && h < 20));
     if (on && c.speed > 40) {
@@ -267,7 +250,7 @@ const Life = {
   respond(c, dt) { // a police car sent after a reported thief
     const o = this.offender;
     if (!o || o.cop !== c || c.wreck) { c.task = null; c.siren = false; c.throttle = 0; if (!G.cops.includes(c)) G.cops.push(c); return; }
-    if ((this.fieldT -= dt) <= 0) { this.fieldT = .5; buildField(o.p, this.field || (this.field = new Int16Array(MW * MH))); }
+    if ((this.fieldT -= dt) <= 0) { this.fieldT = .5; buildField(o.p, this.field || (this.field = W.newField())); }
     c.siren = true; c.chase(dt, o.p.x, o.p.y, this.field);
     if (Math.hypot(c.x - o.p.x, c.y - o.p.y) < 60) {
       for (let k = 0; k < 8; k++) puff(o.p.x, o.p.y, '120,170,255', 4, .5, rnd(-60, 60), rnd(-60, 60));
@@ -294,11 +277,10 @@ const Life = {
       return feed('The thief got away.');
     }
     if (o.reported && !o.cop && o.t > 1.5) { // dispatch a car from a road a few blocks off
-      for (let i = 0; i < 20 && !o.cop; i++) {
-        const [x, y] = ringPoint(o.p, 450, 800), tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), d = laneDir(tx, ty);
-        if (!W.isRoad(tx, ty) || d < 0) continue;
-        const c = new Car((tx + .5) * TILE, (ty + .5) * TILE, ANG[d], 'police');
-        if (G.cars.some(q => Math.hypot(q.x - c.x, q.y - c.y) < 60)) continue;
+      for (let i = 0; i < 4 && !o.cop; i++) {
+        const sp = W.roadSpawn(o.p.x, o.p.y, 450, 800);
+        if (!sp || G.cars.some(q => Math.hypot(q.x - sp.x, q.y - sp.y) < 60)) continue;
+        const c = new Car(sp.x, sp.y, sp.a, 'police');
         Object.assign(c, { mode: 'cop', siren: true, task: o.p }); G.cars.push(c); o.cop = c;
       }
     }
@@ -315,7 +297,6 @@ const Life = {
   status() {
     const q = this.q, R = G.ride;
     if (q) return `Queue no. ${q.no} · ${q.ahead ? `${q.ahead} ahead of you` : 'you are next'}${q.busy ? ' · busy hour, tahan' : ''} · stay near the counter`;
-    if (R && R.kind === 'coaster') return 'Shiokland coaster · wheee!';
     if (R) return R.phase === 'wait' ? `Train to ${R.to.name} arriving` : `MRT to ${R.to.name}${this.takeaway ? ' · no eating or drinking on the train' : ''}`;
     return '';
   },

@@ -30,7 +30,7 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}') || {}; } catch (e) { saved = {}; }
 function save() { try { localStorage.setItem(SAVE_KEY, JSON.stringify({ cash: G.cash, char: G.char, done: G.done, rode: G.firstRide, bank: G.bank, days: G.days, coe: G.coe, story: G.story })); } catch (e) { } }
 
-const P = { x: WW * .45, y: WH * .4, a: 0, anim: 0, moving: false, kick: 0, hp: 100, hitCD: 0 };
+const P = { x: W.places.home.x, y: W.places.home.y, a: 0, anim: 0, moving: false, kick: 0, hp: 100, hitCD: 0 };
 const G = {
   state: 'menu', paused: false, t: 0, clock: 18.75 * 60, rain: true, rainT: 110,
   cash: Number(saved.cash) || 0, char: Number.isInteger(saved.char) && saved.char >= 0 && saved.char < CHARS.length ? saved.char : 0, done: saved.done || {}, firstRide: !!saved.rode,
@@ -143,23 +143,18 @@ function ringPoint(r, d0, d1) {
 }
 function populate(initial) {
   const r = ref();
-  G.cars = G.cars.filter(c => c === G.car || c.owner === 'player' || c.target || c.gang || Math.hypot(c.x - r.x, c.y - r.y) < (c.mode === 'cop' && G.heat ? 2600 : 1500));
+  G.cars = G.cars.filter(c => c === G.car || c.owner === 'player' || c.gang || (!c.gone && Math.hypot(c.x - r.x, c.y - r.y) < (c.mode === 'cop' && G.heat ? 2600 : 1500)));
   G.cops = G.cops.filter(c => G.cars.includes(c));
   G.peds = G.peds.filter(p => Math.hypot(p.x - r.x, p.y - r.y) < 1150);
   let lanes = G.cars.filter(c => c.mode === 'lane').length;
-  for (let i = 0; i < (initial ? 400 : 6) && lanes < 24; i++) {
-    const [x, y] = ringPoint(r, initial ? 260 : 700, 1100), tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
-    if (!W.isRoad(tx, ty)) continue;
-    const dir = laneDir(tx, ty);
-    if (dir < 0) continue;
-    const roll = Math.random(), c = new Car((tx + .5) * TILE, (ty + .5) * TILE, ANG[dir], roll < .2 ? 'taxi' : roll < .28 ? 'van' : roll < .33 ? 'sport' : 'civ');
-    if (G.cars.some(o => Math.hypot(o.x - c.x, o.y - c.y) < 80)) continue;
-    Object.assign(c, { mode: 'lane', dir, driver: 'npc' }); c.sp = c.cruise;
-    G.cars.push(c); lanes++;
+  for (let i = 0; i < (initial ? 60 : 3) && lanes < 24; i++) {
+    const sp = W.roadSpawn(r.x, r.y, initial ? 260 : 700, 1100);
+    if (!sp || G.cars.some(o => Math.hypot(o.x - sp.x, o.y - sp.y) < 80)) continue;
+    const roll = Math.random(); G.cars.push(laneCar(sp, roll < .2 ? 'taxi' : roll < .28 ? 'van' : roll < .33 ? 'sport' : 'civ')); lanes++;
   }
   for (let i = 0; i < (initial ? 400 : 6) && G.peds.length < 34; i++) {
     const [x, y] = ringPoint(r, initial ? 150 : 520, 950), t = W.at(x, y);
-    if ((t === WALK || t === GRASS || t === SAND) && !W.collide(x, y, 7)) G.peds.push(new Ped(x, y));
+    if ((t === WALK || t === GRASS) && !W.collide(x, y, 7)) G.peds.push(new Ped(x, y));
   }
   for (const s of W.parking) { // one roll per visit, so a spot doesn't refill in front of you
     const d = Math.hypot(s.x - r.x, s.y - r.y);
@@ -173,73 +168,27 @@ function populate(initial) {
     Object.assign(c, { mode: 'parked', driver: null }); G.cars.push(c); s.car = c;
   }
 }
-function spawnTarget() {
-  const p = W.places.bungalow, c = new Car(p.x, p.y, 0, 'sport');
-  Object.assign(c, { color: '#f5c400', mode: 'parked', driver: null, target: true, max: 600 });
-  G.cars.push(c); return c;
-}
-function shipTarget(c) {
-  if (G.car === c) exitCar();
-  G.cars = G.cars.filter(o => o !== c);
-  feed('Container sealed. Bye bye supercar.');
-}
-// the airliner on the runway flattens anything in its path
-function jetHits() {
-  const j = W.jet;
-  if (j.wait > 0 || j.alt > .15 || j.v < 60) return;
-  for (const c of G.cars) {
-    if (c.wreck || Math.hypot(c.x - j.x, c.y - j.y) > 70) continue;
-    c.damage(70); c.vx += (c.x < j.x ? -1 : 1) * 500; c.vy += j.v * -.4;
-    if (c === G.car) { G.shake = 12; Sfx.thud(.5); feed('You got clipped by a plane. Walao.'); }
-  }
-  if (!G.car && G.state === 'play' && Math.hypot(P.x - j.x, P.y - j.y) < 60) { P.hitCD = 0; hurt(100); }
-}
-function chimneySmoke(dt) {
-  for (const b of W.chimneys) {
-    const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
-    if (Math.abs(cx - G.cam.x) > 1100 || Math.abs(cy - G.cam.y) > 900 || Math.random() > dt * 4) continue;
-    const k = b.ht * PERSP, ox = clamp((cx - G.cam.x) * k, -120, 120), oy = clamp((cy - G.cam.y) * k, -120, 120);
-    puff(cx + ox, cy + oy, '205,205,212', 7, 3.2, rnd(8, 22), rnd(-14, -4), 9);
-  }
-}
 function spawnCop() {
   const r = ref();
-  for (let i = 0; i < 30; i++) {
-    const [x, y] = ringPoint(r, 620, 900), tx = Math.floor(x / TILE), ty = Math.floor(y / TILE);
-    if (!W.isRoad(tx, ty)) continue;
-    const dir = laneDir(tx, ty);
-    if (dir < 0) continue;
-    const c = new Car((tx + .5) * TILE, (ty + .5) * TILE, ANG[dir], 'police');
-    if (G.cars.some(o => Math.hypot(o.x - c.x, o.y - c.y) < 60)) continue;
-    Object.assign(c, { mode: 'cop', siren: true, vx: DX[dir] * 150, vy: DY[dir] * 150 });
+  for (let i = 0; i < 8; i++) {
+    const sp = W.roadSpawn(r.x, r.y, 620, 900 + i * 200); // further out where roads are sparse
+    if (!sp || G.cars.some(o => Math.hypot(o.x - sp.x, o.y - sp.y) < 60)) continue;
+    const c = new Car(sp.x, sp.y, sp.a, 'police');
+    Object.assign(c, { mode: 'cop', siren: true, vx: Math.cos(sp.a) * 150, vy: Math.sin(sp.a) * 150 });
     G.cars.push(c); G.cops.push(c); return;
   }
 }
-// breadth-first distance over road tiles from the target, for police routing
-function buildField(t, f = G.field || (G.field = new Int16Array(MW * MH))) {
-  const q = [];
-  f.fill(-1);
-  const px = Math.floor(t.x / TILE), py = Math.floor(t.y / TILE);
-  for (let rad = 0; rad < 6 && !q.length; rad++)
-    for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++)
-      if ((Math.abs(dx) === rad || Math.abs(dy) === rad) && W.isRoad(px + dx, py + dy)) { f[(py + dy) * MW + px + dx] = 0; q.push(px + dx, py + dy); }
-  for (let h = 0; h < q.length; h += 2) {
-    const x = q[h], y = q[h + 1], v = f[y * MW + x] + 1;
-    for (let i = 0; i < 4; i++) {
-      const nx = x + DX[i], ny = y + DY[i];
-      if (W.isRoad(nx, ny) && f[ny * MW + nx] < 0) { f[ny * MW + nx] = v; q.push(nx, ny); }
-    }
-  }
-}
+// driving distance to the target from every junction, for police and gang routing (directed: obey one-way streets)
+function buildField(t, f = G.field || (G.field = W.newField()), directed) { return W.field(t.x, t.y, f, directed); }
 
 // ---------- simulation ----------
 function blockedAhead(c) {
-  const fx = DX[c.dir], fy = DY[c.dir];
+  const fx = Math.cos(c.a), fy = Math.sin(c.a);
   const ahead = (x, y, reach) => {
     const dx = x - c.x, dy = y - c.y, al = dx * fx + dy * fy;
     return al > 0 && al < reach && Math.abs(-dx * fy + dy * fx) < 22;
   };
-  for (const o of G.cars) if (o !== c && ahead(o.x, o.y, 64)) return true;
+  for (const o of G.cars) if (o !== c && ahead(o.x, o.y, 64) && !(o.mode === 'lane' && Math.cos(o.a - c.a) < -.3)) return true; // not oncoming traffic
   if (!G.car && !Life.aboard() && ahead(P.x, P.y, 48)) return true;
   for (const p of G.peds) if (p.down <= 0 && ahead(p.x, p.y, 42)) return true;
   return false;
@@ -272,7 +221,7 @@ function carCollisions() {
           Jobs.bump(imp); G.shake = Math.min(9, imp / 40);
           if (imp > 260) hurt((imp - 260) * .05);
           const o = a === G.car ? b : a;
-          if (o.mode === 'cop' && imp > 140 && G.car.speed > o.speed + 40) crime('cop');
+          if (o.mode === 'cop' && imp > 140 && (a === G.car ? va > vb + 40 : vb > va + 40)) crime('cop'); // only when you did the ramming
         }
       }
     }
@@ -280,7 +229,6 @@ function carCollisions() {
 }
 function updateWorld(dt) {
   const wet = G.rain;
-  W.updateJet(dt); jetHits(); chimneySmoke(dt);
   for (const c of G.cars) {
     if (c.mode === 'lane') {
       const b = blockedAhead(c);
@@ -292,9 +240,14 @@ function updateWorld(dt) {
       if (c.mode === 'cop') {
         if (c.task) Life.respond(c, dt);
         else if (c.wreck || !G.heat) { c.throttle = 0; c.steer = 0; c.hand = false; c.siren = false; }
-        else { c.siren = true; const t = G.seen ? ref() : (G.lastSeen || ref()); c.chase(dt, t.x, t.y, G.field); }
+        else {
+          c.siren = true;
+          const t = G.seen ? ref() : (G.lastSeen || ref()), d = Math.hypot(t.x - c.x, t.y - c.y), slow = G.car ? G.car.speed : 0, v = c.speed;
+          if (G.seen && slow < 90 && d < (G.car ? 62 : 36) + v * v / 1800) { c.throttle = c.fwd > 12 ? -1 : 0; c.steer = 0; c.hand = false; } // you've stopped: pull up beside you
+          else { c.chase(dt, t.x, t.y, G.field); if (d < 60 + v * .5 && v > slow + 90) c.throttle = -.8; } // and don't ram at full speed
+        }
       } else if (c.mode === 'gang') Story.drive(c, dt);
-      const imp = c.physics(dt, wet, W.at(c.x, c.y) === SAND);
+      const imp = c.physics(dt, wet);
       if (c === G.car && imp > 60) { Jobs.bump(imp); G.shake = Math.min(8, imp / 40); Sfx.thud(imp / 600); if (imp > 260) hurt((imp - 260) * .05); }
     }
     if (c.hp < 40 && Math.random() < dt * (c.wreck ? 14 : 6)) {
@@ -373,12 +326,12 @@ function rules(dt) {
   if (G.car) {
     const c = G.car, kmh = c.speed * .4;
     for (const g of W.erp) {
-      if (g.cd > 0 || c.x < g.x - 6 || c.x > g.x + g.w + 6 || c.y < g.y - 6 || c.y > g.y + g.h + 6) continue;
+      if (g.cd > 0 || !W.crossing(g, c.x, c.y, 12 + c.speed * dt)) continue;
       const h = G.clock / 60; g.cd = 5;
       fine((h >= 7 && h < 9.5) || (h >= 17.5 && h < 20) ? 3 : 1, 'ERP charge');
     }
     for (const cam of W.cams) {
-      if (cam.cd > 0 || kmh <= 70 || Math.hypot(c.x - cam.x, c.y - cam.y) > 60) continue;
+      if (cam.cd > 0 || kmh <= 70 || !W.crossing(cam, c.x, c.y, 40)) continue;
       cam.cd = 5; G.flash = 1; fine(150, `Speed camera · ${Math.round(kmh)} km/h in a 70 zone`);
     }
     if ((G.grassCD -= dt) <= 0 && c.speed > 60 && W.at(c.x, c.y) === GRASS) { G.grassCD = 12; fine(200, 'Driving on the grass'); }
@@ -394,9 +347,11 @@ function end(kind) {
   Sfx.fail(); save();
 }
 function respawn() {
-  const pl = G.state === 'caught' ? W.places.police : W.places.hospital;
+  const r = ref(), caught = G.state === 'caught', far = q => Math.hypot(q.x - r.x, q.y - r.y);
+  const pl = (caught ? W.places.stations : W.places.hospitals).reduce((a, b) => far(b) < far(a) ? b : a); // the nearest one
   if (G.car) { Object.assign(G.car, { mode: 'parked', throttle: 0, steer: 0, driver: null }); G.car = null; }
-  P.x = pl.x; P.y = (Math.floor(pl.y / TILE / BLK) * BLK + BLK) * TILE + 6; P.hp = 100;
+  P.x = pl.x; P.y = pl.y; P.hp = 100;
+  feed(caught ? `Released from ${pl.name}.` : `Discharged from ${pl.name}.`);
   G.heat = 0; G.cool = 0; G.caughtT = 0; G.state = 'play';
   G.cars = G.cars.filter(c => c.mode !== 'cop'); G.cops = [];
   G.cam.x = P.x; G.cam.y = P.y; populate(true);
@@ -415,7 +370,7 @@ function update(dt) {
 }
 function menuTick(dt) { // drifting camera behind the title screen
   G.t += dt; Life.anim(dt);
-  P.x = WW * .45 + Math.sin(G.t * .04) * 1400; P.y = WH * .4 + Math.cos(G.t * .03) * 900;
+  const m = W.places.race; P.x = m.x + Math.sin(G.t * .04) * 1400; P.y = m.y + Math.cos(G.t * .03) * 900; // round Marina Bay
   for (const c of G.cars) if (c.mode === 'lane') c.lane(dt, blockedAhead(c));
   for (const p of G.peds) p.update(dt, null);
   populate(G.t < .1);
@@ -425,10 +380,10 @@ function startGame() {
   Sfx.start();
   $('menu').hidden = true;
   Object.assign(P, CHARS[G.char], { hp: 100, a: 0 });
-  const h = W.places.home;
-  P.x = h.x + 42; P.y = h.y;
+  const h = W.places.homeCar, f = W.footSpot(h.x + Math.cos(h.a) * 70, h.y + Math.sin(h.a) * 70);
+  P.x = f.x; P.y = f.y; P.a = h.a;
   G.cars = G.cars.filter(c => Math.hypot(c.x - P.x, c.y - P.y) > 300);
-  if (G.coe) Life.spawnOwn(h.x - 38, h.y, 0); // no car if you scrapped it
+  if (G.coe) Life.spawnOwn(h.x, h.y, h.a); // no car if you scrapped it
   G.peds = []; G.cam.x = P.x; G.cam.y = P.y;
   G.state = 'play'; populate(true); save();
   feed('Blue hour in the Lion City.');
@@ -458,6 +413,7 @@ function startGame() {
   vbtn.forEach(b => b.addEventListener('click', () => setView(b.dataset.v)));
   setView(view);
   $('go').addEventListener('click', () => { if (view === '3d') { save(); location.href = '3d/'; } else startGame(); });
+  $('go').disabled = false; $('go').textContent = 'PLAY';
   let last = performance.now();
   const frame = now => {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
@@ -465,6 +421,6 @@ function startGame() {
     render(dt);
     requestAnimationFrame(frame);
   };
-  // start only once every script has run: a frame can fire between script files
-  addEventListener('DOMContentLoaded', () => requestAnimationFrame(frame));
+  // boot.js starts the loop once every script has run: a frame can fire between script files
+  window.LC = { start: () => requestAnimationFrame(frame) };
 }

@@ -33,21 +33,20 @@ const BIO = [
       "Armed with your dealer's poker face, getai stage presence and street smarts, you run jobs for Cousin Wing across Lion City to scare off the gangs and put your family clan on top, with you as Queen of the Streets 👑"]]
 ];
 
-// story places, checked against the map: all on free pavement or kerb
-const SPOT = (() => {
-  const h = W.places.home, bugis = W.mrt.stations.find(s => s.name === 'Bugis');
-  return {
-    home: h,
-    ma: W.freeSpot(h.x + 100, h.y + 1, 9),                // Ah Ma's void deck, beside your block in Toa Payoh
-    wing: W.freeSpot(3833, 1347, 9),                      // Wing's "salon", south side of a Geylang shophouse row
-    salon: { x: 1632, y: 1766 },                          // the Orchard salon (the Orchard MRT exit is the north door)
-    bugis: W.freeSpot(bugis.ex + 50, bugis.ey + 4, 9),    // beside the Bugis MRT exit
-    mark: { x: 3060, y: (4 * BLK + 1.5) * TILE, a: Math.PI }, // westbound lane above the Marina Bay bank
-    airport: { x: 64.5 * TILE, y: 14.5 * TILE }             // the road at the terminal's front door (the terminal sits on tarmac)
-  };
-})();
+// story places: the 3D version's real streets (world.js W.places), on free pavement or at the kerb
+const SPOT = {
+  home: W.places.home,       // Lorong 4 Toa Payoh, outside Ah Ma's block
+  ma: W.places.ma,           // Ah Ma's void deck
+  wingCar: W.places.wing,    // Geylang Road, outside Wing's "salon"
+  wing: W.places.wingFoot,   // Wing himself, on the pavement
+  salon: W.places.salon,     // the Orchard Road salon, by Orchard MRT
+  bugis: W.places.bugisFoot, // outside Bugis MRT on Victoria Street
+  mark: W.places.mark,       // Bayfront Avenue, Marina Bay
+  ecp: W.places.ecp          // the ECP towards the airport, where the map ends
+};
 const ACTOR = (spec, p, a) => Object.assign({ x: p.x, y: p.y, a, anim: 0, moving: false, down: 0, kick: 0, tag: spec.name, say: '' }, spec);
-const ACT = { ma: ACTOR(NPC.ma, SPOT.ma, Math.PI / 2), wing: ACTOR(NPC.wing, SPOT.wing, Math.PI / 2) };
+const facing = (p, q) => Math.atan2(q.y - p.y, q.x - p.x);
+const ACT = { ma: ACTOR(NPC.ma, SPOT.ma, facing(SPOT.ma, SPOT.home)), wing: ACTOR(NPC.wing, SPOT.wing, facing(SPOT.wing, SPOT.wingCar)) };
 
 G.story = clamp(Math.floor(Number(saved.story) || 0), 0, 5); // chapters finished
 
@@ -59,10 +58,10 @@ const CH = [
       ['me', MF("Ah Ma, half my uni already thinks I'm a vagrant. Now I'm triad royalty?", "Ah Ma, my uni already thinks I'm an Ah Lian. Now I'm triad royalty?")],
       ['ma', 'Your cousin Wing is in Lion City. Hiding. SPF, INTERPOL, everybody looking for him. He asked for you.'],
       ['ma', "He has a \"salon\" in Geylang. Go and see him. And don't speak Cantonese to him. Your Cantonese damn jialat."]],
-    obj: () => `Go and see Cousin Wing at his salon in Geylang (W on the map).${G.firstRide ? '' : ` Your car is parked outside Blk ${W.places.home.blk}.`}`,
+    obj: () => `Go and see Cousin Wing at his salon on Geylang Road (W on the map).${G.firstRide ? '' : ' Your car is parked outside the block.'}`,
     marks: () => [{ x: SPOT.wing.x, y: SPOT.wing.y, l: 'W' }],
     tick(dt, r, inCar, near) {
-      if (!near(SPOT.wing, 45)) return;
+      if (!near(SPOT.wing, 45) && !near(SPOT.wingCar, 90)) return;
       this.scene([
         ['wing', "So you're Cheng. Ah Ma says you're the only one in the family with guts."],
         ['wing', "My salons don't really cut hair, and my massage parlours don't really massage. Don't ask. Business is business."],
@@ -75,7 +74,7 @@ const CH = [
       ['wing', 'Cuz! Salakau boys are smashing up my salon on Orchard Road. Two cars, right outside.'],
       ['wing', 'Go and scare them off. Ram their cars until they run. Nobody dies, bad for business.'],
       ['me', 'Say less.']],
-    obj() { return this.step === 1 ? "Get a car and drive to Wing's salon on Orchard (W on the map)." : `Scare off the Salakau cars: ram them until they bail · ${this.need - this.gangs.length}/${this.need}`; },
+    obj() { return this.step === 1 ? "Get a car and drive to Wing's salon on Orchard Road (W on the map)." : `Scare off the Salakau cars: ram them until they bail · ${this.need - this.gangs.length}/${this.need}`; },
     marks() { return this.step === 1 ? [{ x: SPOT.salon.x, y: SPOT.salon.y, l: 'W' }] : []; },
     tick(dt, r, inCar, near) {
       if (this.step === 1 && near(SPOT.salon, 600)) {
@@ -87,18 +86,19 @@ const CH = [
   { title: 'Bugis Pickup', giver: 'wing',
     intro() {
       const pool = [...CAST]; this.pals = [0, 1, 2].map(() => pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
-      this.palActs = this.pals.map((p, i) => Object.assign(ACTOR(p, { x: SPOT.bugis.x + (i - 1) * 26, y: SPOT.bugis.y + (i === 1 ? 8 : 0) }, -Math.PI / 2), { tag: i === 1 ? 'YOUR FRIENDS' : '' }));
+      const b = SPOT.bugis, a = W.places.bugis.a; // in a row along the pavement, facing the road
+      this.palActs = this.pals.map((p, i) => Object.assign(ACTOR(p, W.footSpot(b.x + Math.cos(a) * (i - 1) * 26, b.y + Math.sin(a) * (i - 1) * 26, 8), facing(b, W.places.bugis)), { tag: i === 1 ? 'YOUR FRIENDS' : '' }));
       return [
         ['wing', 'Bad news, cuz. Sakongsa found out who your friends are.'],
         ['wing', `They've got ${this.names()} cornered outside Bugis MRT. Go and get them out. Bring a car.`],
         ['me', 'Nobody touches my friends.']];
     },
-    obj() { return this.step === 1 ? `Pick up ${this.names()} outside Bugis MRT (W on the map). You need a car.` : "Get your friends to Ah Ma's flat in Toa Payoh (H). Sakongsa are on your tail."; },
+    obj() { return this.step === 1 ? `Pick up ${this.names()} outside Bugis MRT (W on the map). You need a car.` : "Get your friends to Ah Ma's block in Toa Payoh (H). Sakongsa are on your tail."; },
     marks() { return this.step === 1 ? [{ x: SPOT.bugis.x, y: SPOT.bugis.y, l: 'W' }] : [{ x: SPOT.home.x, y: SPOT.home.y, l: 'H' }]; },
     tick(dt, r, inCar, near) {
       if (this.step === 1) {
         for (const p of this.palActs) p.say = near(SPOT.bugis, 420) ? (p === this.palActs[1] ? 'Cheng! Here!' : '') : '';
-        if (!near(SPOT.bugis, 90)) return;
+        if (!near(SPOT.bugis, 90) && !near(W.places.bugis, 110)) return;
         if (!inCar) { if (!this.toldCar) { this.toldCar = true; feed('You need a car to get them out of here.'); } return; }
         if (G.car.speed > 140) return;
         this.step = 2; this.palActs = [];
@@ -114,10 +114,10 @@ const CH = [
   { title: 'Payback', giver: 'ma',
     intro() {
       const p = SPOT.mark, c = new Car(p.x, p.y, p.a, 'civ');
-      Object.assign(c, { color: MF('#e7e3da', '#d24b8a'), mode: 'gang', driver: 'gang', gang: 'mark', run: SPOT.airport, fleeing: false });
+      Object.assign(c, { color: MF('#e7e3da', '#d24b8a'), mode: 'gang', driver: 'gang', gang: 'mark', run: SPOT.ecp, fleeing: false });
       G.cars = G.cars.filter(o => o === G.car || Math.hypot(o.x - p.x, o.y - p.y) > 60); // clear the spot
       G.cars.push(c); this.mark = c;
-      buildField(SPOT.airport, this.runField || (this.runField = new Int16Array(MW * MH)));
+      buildField(SPOT.ecp, this.runField || (this.runField = W.newField()), true); // the getaway keeps to one-way streets
       return MF([
         ['ma', "Ah boy, that NS friend who ratted you out to your CO? He's in Marina Bay, showing off his new car."],
         ['me', 'The brownie-points guy. Finally.'],
@@ -128,8 +128,8 @@ const CH = [
     },
     obj() {
       const m = this.mark, hp = m ? Math.ceil(m.hp) : 0;
-      return this.step === 1 ? MF("Find the rat's car in Marina Bay (the marker).", "Find your ex-bestie's car in Marina Bay (the marker).")
-        : MF(`Ram the rat's car until he pulls over, before he reaches Changi Airport · his car ${hp}%`, `Ram your ex-bestie's car until she pulls over, before she reaches Changi Airport · her car ${hp}%`);
+      return this.step === 1 ? MF("Find the rat's car on Bayfront Avenue, Marina Bay (the ! marker).", "Find your ex-bestie's car on Bayfront Avenue, Marina Bay (the ! marker).")
+        : MF(`Ram the rat's car until he pulls over, before he gets onto the ECP to the airport · his car ${hp}%`, `Ram your ex-bestie's car until she pulls over, before she gets onto the ECP to the airport · her car ${hp}%`);
     },
     marks() { const m = this.mark; return m ? [{ x: m.x, y: m.y, l: '!' }] : []; },
     tick(dt, r, inCar, near) {
@@ -137,7 +137,7 @@ const CH = [
       if (!m) return;
       if (this.step === 1 && near(m, 330)) {
         this.step = 2; m.fleeing = true;
-        feed(MF("He's seen you! He's making a run for Changi Airport!", "She's seen you! She's making a run for Changi Airport!"));
+        feed(MF("He's seen you! He's making a run for the ECP and the airport!", "She's seen you! She's making a run for the ECP and the airport!"));
       }
       if (m === G.car || m.wreck || m.hp < 55) {
         if (m !== G.car) Object.assign(m, { mode: 'parked', throttle: 0, steer: 0, hand: false, driver: null });
@@ -155,7 +155,7 @@ const CH = [
           this.finish(400);
         });
       } else if (Math.hypot(m.x - m.run.x, m.y - m.run.y) < 160)
-        Jobs.fail(MF('He made it to the airport and caught a flight out.', 'She made it to the airport and caught a flight out.'));
+        Jobs.fail(MF('He made it onto the ECP and caught a flight out.', 'She made it onto the ECP and caught a flight out.'));
     } },
   { title: 'Nobody Touches Ah Ma', giver: 'wing',
     intro: () => [
@@ -167,7 +167,8 @@ const CH = [
     tick(dt, r, inCar, near) {
       if (this.step === 1 && near(SPOT.home, 650)) {
         this.step = 2; this.squad(SPOT.home, ['salakau', 'sakongsa', 'salakau'], 250, 550, ['civ', 'sport', 'civ']);
-        const w = new Car(SPOT.home.x + 130, (BLK + .5) * TILE, 0, 'civ'); // the fourth car never stood a chance
+        const h = SPOT.home, e = W.edges[h.ei], wp = W.pose(h.ei, Math.min(e.len - 30, h.s + 220), 1, e.w / 2 - 1.4 * PX);
+        const w = new Car(wp.x, wp.y, wp.a, 'civ'); // the fourth car never stood a chance
         Object.assign(w, { color: GANGS.sakongsa.body, stripe: GANGS.sakongsa.stripe, hp: 0, wreck: true, mode: 'parked', driver: null });
         G.cars.push(w);
         feed('One gang car is already a wreck. Ah Ma got to it first.');
@@ -207,7 +208,7 @@ const Story = {
   update(dt, r, inCar) {
     if (G.dlg) return;
     const near = (p, d) => Math.hypot(r.x - p.x, r.y - p.y) < d;
-    if (this.gangs.length && (this.fieldT -= dt) <= 0) { this.fieldT = .5; buildField(r, this.field || (this.field = new Int16Array(MW * MH))); }
+    if (this.gangs.length && (this.fieldT -= dt) <= 0) { this.fieldT = .5; buildField(r, this.field || (this.field = W.newField())); }
     for (const c of [...this.gangs]) {
       if (!c.wreck && c.hp >= 55 && c !== G.car) continue;
       const name = GANGS[c.gang].name; this.bail(c);
@@ -249,20 +250,19 @@ const Story = {
     this.need = this.gangs.length;
   },
   spawnGang(gang, near, d0, d1, type) {
-    for (let i = 0; i < 40; i++) {
-      const [x, y] = ringPoint(near, d0, d1), tx = Math.floor(x / TILE), ty = Math.floor(y / TILE), d = laneDir(tx, ty);
-      if (!W.isRoad(tx, ty) || d < 0) continue;
-      const c = new Car((tx + .5) * TILE, (ty + .5) * TILE, ANG[d], type);
-      if (G.cars.some(o => Math.hypot(o.x - c.x, o.y - c.y) < 70)) continue;
+    for (let i = 0; i < 8; i++) {
+      const sp = W.roadSpawn(near.x, near.y, d0, d1);
+      if (!sp || G.cars.some(o => Math.hypot(o.x - sp.x, o.y - sp.y) < 70)) continue;
+      const c = new Car(sp.x, sp.y, sp.a, type);
       Object.assign(c, { color: GANGS[gang].body, stripe: GANGS[gang].stripe, gang, mode: 'gang', driver: 'gang' });
       G.cars.push(c); this.gangs.push(c); return c;
     }
     return null;
   },
-  // steering for gang cars (updateWorld): chase you, or for the mark, sit tight until spotted and then run for the airport
+  // steering for gang cars (updateWorld): chase you, or for the mark, sit tight until spotted and then run for the ECP
   drive(c, dt) {
     if (c.wreck || (c.run && !c.fleeing)) { c.throttle = 0; c.steer = 0; c.hand = !c.wreck; return; }
-    if (c.run) return c.chase(dt, c.run.x, c.run.y, this.runField);
+    if (c.run) return c.chase(dt, c.run.x, c.run.y, this.runField, true);
     const r = ref(); c.chase(dt, r.x, r.y, this.field);
   },
   // the driver jumps out and legs it; the empty car stays where it stopped

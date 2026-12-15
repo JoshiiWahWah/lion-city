@@ -18,7 +18,7 @@ const CAR_SPECS = {
 class Car {
   constructor(x, y, a, type = 'civ') {
     Object.assign(this, { x, y, a, vx: 0, vy: 0, type, hp: 100, sp: 0, dir: 0, mode: 'parked', steer: 0, throttle: 0, hand: false,
-      wreck: false, stuck: 0, rev: 0, blockT: 0, siren: false, lastTile: -1, owner: null }, CAR_SPECS[type]);
+      wreck: false, stuck: 0, rev: 0, blockT: 0, siren: false, owner: null }, CAR_SPECS[type]);
     this.color = rpick(this.colors);
     this.cruise = rnd(100, 135);
   }
@@ -34,16 +34,16 @@ class Car {
     return [[this.x + c, this.y + s], [this.x - c, this.y - s]];
   }
   // arcade physics with drift: velocity is split along / across the car in the old frame
-  physics(dt, wet, sand) {
+  physics(dt, wet) {
     const ca = Math.cos(this.a), sa = Math.sin(this.a);
     let f = this.vx * ca + this.vy * sa, l = -this.vx * sa + this.vy * ca;
     const th = this.wreck ? 0 : this.throttle;
     if (th > 0) f += this.acc * th * dt * (f < 0 ? 2.2 : 1);
     else if (th < 0) f += f > 15 ? this.acc * 1.9 * th * dt : this.acc * .55 * th * dt;
     f = clamp(f, -this.max * .35, this.max * (this.hp < 30 ? .6 : 1));
-    f -= f * ((th === 0 ? .9 : .28) + (sand ? 1.1 : 0)) * dt;
+    f -= f * (th === 0 ? .9 : .28) * dt;
     if (this.hand) f -= Math.sign(f) * Math.min(Math.abs(f), 300 * dt);
-    const grip = (this.hand ? 1.4 : this.grip) * (wet ? .62 : 1) * (sand ? .55 : 1);
+    const grip = (this.hand ? 1.4 : this.grip) * (wet ? .62 : 1);
     l -= l * Math.min(1, grip * dt);
     const turn = this.steer * 2.7 * clamp(Math.abs(f) / 150, 0, 1) * (f < 0 ? -1 : 1) * (this.hand ? 1.4 : 1);
     this.a = wrapA(this.a + turn * dt);
@@ -69,57 +69,56 @@ class Car {
     this.hp -= n;
     if (this.hp <= 0) { this.hp = 0; this.wreck = true; this.siren = false; }
   }
-  // kinematic lane following for traffic (left-hand traffic)
+  // traffic: follows the real road graph in its lane (Singapore drives on the left), slowing for turns and dead ends.
+  // ei, dir, s: edge, direction (+1 a to b) and distance along it; off: px left of the centreline; gx, gy: glide across junctions
   lane(dt, blocked) {
-    this.sp += clamp((blocked ? 0 : this.cruise) - this.sp, -320 * dt, 110 * dt);
-    let d = this.dir, step = this.sp * dt;
-    const tx = Math.floor(this.x / TILE), ty = Math.floor(this.y / TILE);
-    const cx = (tx + .5) * TILE, cy = (ty + .5) * TILE;
-    const along = DX[d] * (cx - this.x) + DY[d] * (cy - this.y);
-    if (along >= 0 && along < step + .01) {
-      this.x = cx; this.y = cy;
-      const nd = laneChoice(tx, ty, d);
-      if (nd === (d + 2) % 4) { // u-turn: hop across to the other lane
-        if (DX[d]) this.y += (d === 0 ? 1 : -1) * TILE; else this.x += (d === 3 ? 1 : -1) * TILE;
-      }
-      this.dir = d = nd; step -= along;
+    let e = W.edges[this.ei];
+    if (!this.next) this.next = pickNext(this);
+    let vt = SPEED[e.k] * PX * this.cruise / 118;
+    const rem = e.len - this.s;
+    if (this.next && rem < 28 * PX) {
+      const turn = Math.abs(wrapA(startHeading(this.next.e, this.next.d) - endHeading(this.ei, this.dir)));
+      if (turn > .5) vt = Math.min(vt, (5 + 7 * (1 - turn / Math.PI)) * PX + rem * .35);
     }
-    this.x += DX[d] * step; this.y += DY[d] * step;
-    if (DX[d]) this.y += (Math.floor(this.y / TILE) + .5) * TILE - this.y; else this.x += (Math.floor(this.x / TILE) + .5) * TILE - this.x;
-    this.a = wrapA(this.a + wrapA(ANG[d] - this.a) * Math.min(1, 11 * dt));
-    this.vx = DX[d] * this.sp; this.vy = DY[d] * this.sp;
+    if (!this.next) vt = Math.min(vt, Math.max(0, rem - 4 * PX) * .5 + 8);
+    if (blocked) vt = 0;
+    const was = this.sp;
+    this.sp = Math.max(0, this.sp + clamp(vt - this.sp, -320 * dt, 110 * dt));
+    this.brk = this.sp < was - .2 || this.sp < 5;
+    this.s += this.sp * dt;
+    if (!this.next && e.len - this.s < 4 * PX) { // dead end: turn round on a two-way road; on a one-way one, wait until nobody is looking
+      this.sp = 0;
+      if (e.o) { if (Math.hypot(this.x - G.cam.x, this.y - G.cam.y) > 900) this.gone = true; this.s = Math.min(this.s, e.len - 3.9 * PX); }
+      else {
+        const was = W.pose(this.ei, this.s, this.dir, this.off);
+        this.dir = -this.dir; this.s = e.len - this.s; this.next = null;
+        const now = W.pose(this.ei, this.s, this.dir, this.off); this.gx += was.x - now.x; this.gy += was.y - now.y;
+      }
+    }
+    while (this.s >= e.len && (this.next || (this.next = pickNext(this)))) {
+      const prev = W.pose(this.ei, e.len, this.dir, this.off);
+      this.s -= e.len; this.ei = this.next.e; this.dir = this.next.d; e = W.edges[this.ei]; this.off = W.laneOff(e, this.pref); this.next = null;
+      const now = W.pose(this.ei, 0, this.dir, this.off);
+      this.gx += prev.x - now.x; this.gy += prev.y - now.y;
+    }
+    const p = W.pose(this.ei, this.s, this.dir, this.off), k = Math.exp(-4 * dt);
+    this.gx *= k; this.gy *= k;
+    this.a = wrapA(this.a + wrapA(p.a - this.a) * Math.min(1, 7 * dt));
+    this.x = p.x + this.gx; this.y = p.y + this.gy;
+    this.vx = Math.cos(this.a) * this.sp; this.vy = Math.sin(this.a) * this.sp;
   }
-  // police steering: follow the road distance field until close, then go straight for the target
-  chase(dt, tx, ty, field) {
-    let gx = tx, gy = ty;
-    const dist = Math.hypot(tx - this.x, ty - this.y);
-    if (dist > 230 && field) {
-      let cx = Math.floor(this.x / TILE), cy = Math.floor(this.y / TILE);
-      if (!(field[cy * MW + cx] >= 0)) { // off the road (kerb, grass, tarmac): rejoin the nearest road tile that leads on
-        let bc = 1e9;
-        const x0 = cx, y0 = cy;
-        for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
-          const nx = x0 + dx, ny = y0 + dy, v = nx >= 0 && ny >= 0 && nx < MW && ny < MH ? field[ny * MW + nx] : -1;
-          if (v >= 0 && Math.hypot(dx, dy) * 3 + v < bc) { bc = Math.hypot(dx, dy) * 3 + v; cx = nx; cy = ny; }
-        }
-      }
-      for (let k = 0; k < 3; k++) {
-        let best = -1, bv = field[cy * MW + cx]; if (bv < 0) bv = 1e9;
-        for (let i = 0; i < 4; i++) {
-          const nx = cx + DX[i], ny = cy + DY[i];
-          if (nx < 0 || ny < 0 || nx >= MW || ny >= MH) continue;
-          const v = field[ny * MW + nx];
-          if (v >= 0 && v < bv) { bv = v; best = i; }
-        }
-        if (best < 0) break;
-        cx += DX[best]; cy += DY[best];
-      }
-      if (field[cy * MW + cx] >= 0) { gx = (cx + .5) * TILE; gy = (cy + .5) * TILE; } // else no road nearby: head straight for it
+  // police and gang steering: along the cheapest way to the target through the street network until close, then straight at it
+  chase(dt, tx, ty, field, directed) {
+    let gx = tx, gy = ty, cap = Infinity;
+    if (field && Math.hypot(tx - this.x, ty - this.y) > 230) {
+      const g = W.steer(this, field, directed), h = g && W.steer(this, field, directed, 40 * PX);
+      if (g) { gx = g.x; gy = g.y; }
+      if (h && h.a !== undefined) cap = 640 - 450 * Math.min(1, Math.abs(wrapA(h.a - this.a)) / 1.4); // slow down for the bend ahead
     }
     const diff = wrapA(Math.atan2(gy - this.y, gx - this.x) - this.a), sp = this.speed;
     if (this.rev > 0) { this.rev -= dt; this.throttle = -1; this.steer = -Math.sign(diff); this.hand = false; return; }
     this.steer = clamp(diff * 2.4, -1, 1);
-    this.throttle = Math.abs(diff) > 1.1 && sp > 200 ? -.5 : Math.abs(diff) > 2.3 ? .45 : 1;
+    this.throttle = sp > cap + 30 ? -.8 : sp > cap ? 0 : Math.abs(diff) > 1.1 && sp > 110 ? -.5 : Math.abs(diff) > 1.1 ? .45 : 1; // slow right down for tight turns, or it circles the corner
     this.hand = Math.abs(diff) > 1.3 && sp > 220;
     if (sp < 25 && this.throttle > 0) { this.stuck += dt; if (this.stuck > .8) { this.rev = .8; this.stuck = 0; } }
     else this.stuck = Math.max(0, this.stuck - dt);
@@ -152,26 +151,32 @@ class Car {
   }
 }
 
-// at a tile centre: keep going, turn onto the crossing lane, or u-turn at a dead end
-function laneChoice(tx, ty, d) {
-  const straight = W.isRoad(tx + DX[d], ty + DY[d]);
-  if (!(tx % BLK < 2 && ty % BLK < 2)) return straight ? d : (d + 2) % 4;
-  const p = DX[d] ? (tx % BLK === 0 ? 3 : 1) : (ty % BLK === 0 ? 0 : 2);
-  const pv = W.isRoad(tx + DX[p], ty + DY[p]);
-  if (straight && pv) return Math.random() < .35 ? p : d;
-  return straight ? d : pv ? p : (d + 2) % 4;
+// traffic speeds by road class (motorway, trunk, primary, secondary, tertiary, residential, service, slip road), m/s
+const SPEED = [22, 18, 15, 13, 12, 9, 6, 12];
+function endHeading(ei, dir) { const p = W.edges[ei].pts, n = p.length, [a, b] = dir > 0 ? [p[n - 2], p[n - 1]] : [p[1], p[0]]; return Math.atan2(b[1] - a[1], b[0] - a[0]); }
+function startHeading(ei, dir) { const p = W.edges[ei].pts, n = p.length, [a, b] = dir > 0 ? [p[0], p[1]] : [p[n - 1], p[n - 2]]; return Math.atan2(b[1] - a[1], b[0] - a[0]); }
+// at the end of an edge: the next one, mostly straight on
+function pickNext(c) {
+  const e = W.edges[c.ei], node = c.dir > 0 ? e.b : e.a, h = endHeading(c.ei, c.dir);
+  let opts = W.out[node].filter(o => o.e !== c.ei && W.drivable(W.edges[o.e]) && !W.trap(o.e, o.d));
+  if (!opts.length) opts = W.out[node].filter(o => o.e !== c.ei && W.drivable(W.edges[o.e]));
+  if (!opts.length) opts = W.out[node].filter(o => o.e !== c.ei);
+  if (!opts.length) return null;
+  const w = opts.map(o => (1.2 + Math.cos(wrapA(startHeading(o.e, o.d) - h))) ** 2);
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < opts.length; i++) { r -= w[i]; if (r <= 0) return opts[i]; }
+  return opts[opts.length - 1];
 }
-// the lane direction of a plain (non-junction) road tile
-function laneDir(tx, ty) {
-  const v = tx % BLK < 2, h = ty % BLK < 2;
-  if (v && !h) return tx % BLK === 0 ? 3 : 1;
-  if (h && !v) return ty % BLK === 0 ? 0 : 2;
-  return -1;
+// a traffic car on a road spot from W.roadSpawn
+function laneCar(sp, type) {
+  const c = new Car(sp.x, sp.y, sp.a, type);
+  Object.assign(c, { mode: 'lane', driver: 'npc', ei: sp.ei, dir: sp.dir, s: sp.s, pref: sp.pref, off: sp.off, next: null, gx: 0, gy: 0 });
+  c.sp = SPEED[W.edges[sp.ei].k] * PX * .6; return c;
 }
 
 class Ped {
   constructor(x, y) {
-    Object.assign(this, { x, y, a: ANG[Math.floor(Math.random() * 4)], sp: rnd(26, 44), state: 'walk', t: rnd(2, 6), down: 0, anim: 0, say: '', sayT: 0,
+    Object.assign(this, { x, y, a: Math.random() * Math.PI * 2, sp: rnd(26, 44), state: 'walk', t: rnd(2, 6), down: 0, anim: 0, say: '', sayT: 0,
       shirt: rpick(['#e04f5f', '#f2c230', '#3a7bd5', '#ffffff', '#2bb07f', '#9b6bd3', '#ff8a3d', '#444a55', '#f4a7b9']),
       pants: rpick(['#2b2f3a', '#3f4a66', '#6b5a43', '#1f1f24', '#8a8f99']),
       hair: rpick(['#141018', '#2b2018', '#5a5a5a', '#d8d8d8', '#3a2a1a']),
@@ -188,7 +193,7 @@ class Ped {
       if (this.t <= 0) this.state = 'walk';
     } else if ((this.t -= dt) < 0) { this.t = rnd(3, 8); if (Math.random() < .5) this.a += rpick([Math.PI / 2, -Math.PI / 2]); }
     const nx = this.x + Math.cos(this.a) * sp * dt, ny = this.y + Math.sin(this.a) * sp * dt, tt = W.at(nx, ny);
-    const ok = this.state === 'flee' ? (tt !== -1 && tt !== WATER) : (tt === WALK || tt === GRASS || tt === SAND);
+    const ok = this.state === 'flee' ? (tt !== -1 && tt !== WATER) : (tt === WALK || tt === GRASS);
     if (ok && !W.collide(nx, ny, 6)) { this.x = nx; this.y = ny; this.anim += dt * sp * .3; }
     else this.a += rpick([Math.PI / 2, -Math.PI / 2, Math.PI]);
   }

@@ -153,6 +153,7 @@ for p, t in parts:
     c = colour_of(t)
     if c: b['c'] = c
     if t.get('name'): b['n'] = t['name']
+    if t.get('building') == 'parking' or t.get('amenity') == 'parking' or t.get('parking') == 'multi-storey': b['g'] = 1  # a carpark: the 2D game lets you drive in and hide
     buildings.append(b)
 
 # ---------------------------------------------------------------- roads (driving graph) and paths
