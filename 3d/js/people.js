@@ -1,8 +1,10 @@
 // People: pedestrians who walk the real OpenStreetMap footpaths (and wait to cross the road), and Cheng on foot.
-// A person faces +x, feet at y = 0, about 1.75 m tall. Pedestrians are drawn in batches (one InstancedMesh per body part).
+// The bodies come from human.js; pedestrians are drawn in two batches, men and women.
 import * as THREE from 'three';
 import { segDist, wallContacts, rand } from './city.js';
 import { paint, merge } from './car.js';
+import { lit } from './shade.js';
+import { bodyGeometry, bodyMaterial, footShadow, code, HAND } from './human.js';
 
 const CELL = 25, VC = 3, EXTRAS = 12, key = (ix, iz) => ix * 100003 + iz;
 const SAYS = ['Walao!', 'Aiyo!', 'Oi!', 'Siao ah?!', 'Wah lau eh!', 'Eh, watch it!', 'Alamak!'];
@@ -13,29 +15,19 @@ const PANTS = ['#1c1c22', '#2a3550', '#4a5a78', '#8a7a5a', '#3a3a3e', '#c8bca0',
 const UMB = ['#141418', '#1c2a5a', '#7a1a22', '#e8e4dc', '#2a5a3a', '#c8a040', '#5a2a6a'];
 const pick = a => a[Math.floor(rand() * a.length)];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
-const rgb = c => { const k = new THREE.Color(c); return [k.r, k.g, k.b]; };
-const WHITE = [1, 1, 1];
+const WHITE = [1, 1, 1], DARK = [.03, .03, .035];
 
-// ------------------------------------------------------------------ body parts (vertex colours; white parts take the instance colour)
-const bx = (w, h, d, x, y, z, c = WHITE) => paint(new THREE.BoxGeometry(w, h, d).translate(x, y, z).toNonIndexed(), c);
-const torsoGeo = (c = WHITE, extra = []) => merge([paint(new THREE.CylinderGeometry(.21, .17, .58, 8).scale(.62, 1, 1).translate(0, .29, 0).toNonIndexed(), c),
-  bx(.15, .18, .13, 0, .48, .25, c), bx(.15, .18, .13, 0, .48, -.25, c), ...extra]); // origin at the hips
-const headGeo = (c = WHITE, extra = []) => merge([paint(new THREE.CylinderGeometry(.05, .055, .1, 6).translate(0, .05, 0).toNonIndexed(), c),
-  paint(new THREE.SphereGeometry(.115, 10, 8).translate(0, .2, 0).toNonIndexed(), c), ...extra]); // origin at the neck
-const hairGeo = (c = WHITE) => paint(new THREE.SphereGeometry(.127, 10, 6, 0, Math.PI * 2, 0, Math.PI * .56).translate(-.012, .21, 0).toNonIndexed(), c);
-const longHairGeo = (c = WHITE) => bx(.09, .3, .23, -.09, .12, 0, c);
-const legGeo = (c = WHITE, shoe = [.16, .16, .17]) => merge([bx(.15, .84, .16, 0, -.42, 0, c), bx(.27, .08, .15, .05, -.8, 0, shoe)]); // origin at the hip
-const armGeo = (c = WHITE, hand = c) => merge([bx(.1, .55, .1, 0, -.275, 0, c), bx(.1, .1, .1, 0, -.6, 0, hand)]); // origin at the shoulder
-const umbGeo = () => merge([paint(new THREE.CylinderGeometry(.012, .012, 1.1, 5).translate(0, .55, 0).toNonIndexed(), [.25, .25, .25]),
-  paint(new THREE.ConeGeometry(.62, .26, 10, 1, true).translate(0, 1.2, 0).toNonIndexed(), WHITE)]); // origin at the hand
-const UMB_ARM = .75; // how far forward an umbrella arm is raised (rad)
+// an umbrella, its origin at the hand: eight panels on ribs, a shaft and a handle
+const umbGeo = () => { const top = new THREE.LatheGeometry([[0, .86], [.16, .845], [.32, .80], [.46, .715], [.55, .615]].map(([r, y]) => new THREE.Vector2(r, y)), 8).toNonIndexed(); top.computeVertexNormals();
+  return merge([paint(top, WHITE), paint(new THREE.CylinderGeometry(.007, .007, 1.0, 5).translate(0, .41, 0).toNonIndexed(), DARK), paint(new THREE.CylinderGeometry(.015, .015, .14, 6).translate(0, -.03, 0).toNonIndexed(), DARK)]); };
+const strideOf = sp => Math.min(sp * .34, .34 + .085 * sp), runOf = sp => Math.max(0, Math.min(1, (sp - 2.3) / 3)); // stride size and how much of a run, from speed
 
 const mtx = new THREE.Matrix4(), tmp = new THREE.Matrix4(), root = new THREE.Matrix4(), quat = new THREE.Quaternion(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
-const vPos = new THREE.Vector3(), vOne = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
+const vPos = new THREE.Vector3(), vSize = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1);
 const local = (x, y, z, rz = 0) => tmp.makeRotationZ(rz).setPosition(x, y, z);
-function rootMatrix(x, y, z, a, fall) { // yaw, then a fall backwards about the feet
+function rootMatrix(x, y, z, a, fall, size = 1) { // yaw, then a fall backwards about the feet
   qa.setFromAxisAngle(Y, -a); qb.setFromAxisAngle(Z, fall * Math.PI / 2); quat.multiplyQuaternions(qa, qb);
-  return root.compose(vPos.set(x, y + fall * .1, z), quat, vOne);
+  return root.compose(vPos.set(x, y + fall * .1, z), quat, vSize.setScalar(size));
 }
 
 // ------------------------------------------------------------------ the footpath network
@@ -110,19 +102,15 @@ export class People {
   constructor(C, scene, max, camera) {
     // extras: story people (Ah Ma, Wing, your friends) who stand where they are put, drawn with everyone else
     Object.assign(this, { C, scene, max, camera, net: pathNet(C), list: [], extras: [], cand: [], candT: 0, says: [] });
-    const cap = max + EXTRAS;
-    const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .75 });
-    const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85 });
-    const umbMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .35, side: THREE.DoubleSide, envMapIntensity: 1.2 });
-    const im = (geo, mat, n) => {
-      const m = new THREE.InstancedMesh(geo, mat, n); m.frustumCulled = false; m.count = 0; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3).fill(1), 3); m.instanceColor.setUsage(THREE.DynamicDrawUsage); scene.add(m); return m;
-    };
-    this.m = {
-      torso: im(torsoGeo(), clothMat, cap), legs: im(legGeo(), clothMat, cap * 2), arms: im(armGeo(), skinMat, cap * 2),
-      head: im(headGeo(), skinMat, cap), hair: im(hairGeo(), clothMat, cap), long: im(longHairGeo(), clothMat, cap), umb: im(umbGeo(), umbMat, cap),
-    };
-    this.col = new THREE.Color();
+    const cap = max + EXTRAS, mat = bodyMaterial();
+    const im = (geo, m, n) => { const o = new THREE.InstancedMesh(geo, m, n); o.frustumCulled = false; o.count = 0; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(o); return o; };
+    const crowd = female => { // colours (top, trousers + shoe shade, skin, hair) and stride, per person
+      const geo = bodyGeometry({ female, long: female }), at = (k, size, A) => { const b = new THREE.InstancedBufferAttribute(new A(cap * size), size, A === Uint8Array); b.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, b); return b; };
+      const o = im(geo, mat, cap); o.userData = { iA: at('iA', 4, Uint8Array), iB: at('iB', 4, Uint8Array), iC: at('iC', 4, Uint8Array), iD: at('iD', 4, Uint8Array), iP: at('iP', 4, Float32Array) }; return o; };
+    const umb = im(umbGeo(), lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3, side: THREE.DoubleSide, envMapIntensity: 1.1 }), null, .6), cap);
+    umb.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3); umb.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.m = { men: crowd(false), women: crowd(true), umb, shade: footShadow(cap) }; this.m.shade.frustumCulled = false; this.m.shade.count = 0; this.m.shade.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.m.shade);
+    this.col = new THREE.Color(); this.look = new THREE.Vector3();
   }
   // footpath segments within 175 m, refreshed now and then (spawning draws from these)
   refresh(fx, fz) {
@@ -270,32 +258,20 @@ export class People {
     return mineHit;
   }
   draw() {
-    const m = this.m, C = this.C, net = this.net, col = this.col;
-    let i = 0;
+    const { men, women, umb, shade } = this.m, C = this.C, net = this.net, cam = this.camera.position, f = this.camera.getWorldDirection(this.look); let nm = 0, nw = 0, nu = 0, ns = 0;
     for (const p of this.extras.length ? this.list.concat(this.extras.slice(0, EXTRAS)) : this.list) {
-      const y = p.state === 'walk' || p.state === 'wait' ? (p.cross ? .2 : net.paths[p.pi].br ? .17 : .09) : groundY(C, net, p.x, p.z);
-      const R = rootMatrix(p.x, y, p.z, p.a, p.fall), sw = Math.sin(p.phase) * Math.min(.75, .25 + p.sp * .14);
-      m.torso.setMatrixAt(i, mtx.multiplyMatrices(R, local(0, .88, 0)));
-      m.head.setMatrixAt(i, mtx.multiplyMatrices(R, local(0, 1.46, 0)));
-      m.hair.setMatrixAt(i, mtx.multiplyMatrices(R, local(0, 1.46, 0)));
-      m.long.setMatrixAt(i, p.long ? mtx.multiplyMatrices(R, local(0, 1.46, 0)) : mtx.makeScale(0, 0, 0));
-      m.legs.setMatrixAt(2 * i, mtx.multiplyMatrices(R, local(0, .88, .09, sw)));
-      m.legs.setMatrixAt(2 * i + 1, mtx.multiplyMatrices(R, local(0, .88, -.09, -sw)));
-      m.arms.setMatrixAt(2 * i, mtx.multiplyMatrices(R, local(0, 1.4, .255, -sw * .8)));
-      const armR = p.umb ? UMB_ARM : sw * .8;
-      m.arms.setMatrixAt(2 * i + 1, mtx.multiplyMatrices(R, local(0, 1.4, -.255, armR)));
-      if (p.umb && p.fall < .2) { mtx.multiplyMatrices(R, local(0, 1.4, -.255, armR)); mtx.multiply(local(0, -.6, 0, -armR)); m.umb.setMatrixAt(i, mtx); }
-      else m.umb.setMatrixAt(i, mtx.makeScale(0, 0, 0));
-      m.torso.setColorAt(i, col.set(p.shirt)); m.head.setColorAt(i, col.set(p.skin)); m.hair.setColorAt(i, col.set(p.hair)); m.long.setColorAt(i, col.set(p.hair));
-      m.legs.setColorAt(2 * i, col.set(p.pants)); m.legs.setColorAt(2 * i + 1, col);
-      m.arms.setColorAt(2 * i, col.set(p.skin)); m.arms.setColorAt(2 * i + 1, col);
-      m.umb.setColorAt(i, col.set(p.umb || '#000'));
-      i++;
+      p.amp = (p.amp || 0) + (strideOf(p.sp) - (p.amp || 0)) * .16;
+      if ((p.x - cam.x) * f.x + (p.z - cam.z) * f.z < -4) continue; // behind you
+      const y = p.state === 'walk' || p.state === 'wait' ? (p.cross ? .2 : net.paths[p.pi].br ? .17 : .09) : groundY(C, net, p.x, p.z), size = p.size || (p.size = (p.long ? .92 : .97) + rand() * .07);
+      const R = rootMatrix(p.x, y, p.z, p.a, p.fall, size), o = p.long ? women : men, i = p.long ? nw++ : nm++, u = o.userData, held = p.umb && p.fall < .2;
+      o.setMatrixAt(i, R); code(p.shirt, u.iA.array, i * 4); code(p.pants, u.iB.array, i * 4, p.shoe ?? (p.shoe = 40 + rand() * 170)); code(p.skin, u.iC.array, i * 4); code(p.hair, u.iD.array, i * 4);
+      u.iP.setXYZW(i, p.phase, p.amp, runOf(p.sp), held ? 1 : 0);
+      if (held) { umb.setMatrixAt(nu, mtx.multiplyMatrices(R, local(...HAND, .26))); umb.setColorAt(nu++, this.col.set(p.umb)); }
+      shade.setMatrixAt(ns++, rootMatrix(p.x, y, p.z, p.a, 0, 1 + p.fall * .9));
     }
-    for (const [k, mesh] of Object.entries(m)) {
-      mesh.count = k === 'legs' || k === 'arms' ? 2 * i : i;
-      mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    }
+    men.count = nm; women.count = nw; umb.count = nu; shade.count = ns;
+    for (const o of [men, women]) { o.instanceMatrix.needsUpdate = true; for (const k in o.userData) o.userData[k].needsUpdate = true; }
+    umb.instanceMatrix.needsUpdate = umb.instanceColor.needsUpdate = shade.instanceMatrix.needsUpdate = true;
   }
   // the people currently saying something, nearest first
   speakers(x, z, n) { return this.list.concat(this.extras).filter(p => p.sayT > 0).sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z)).slice(0, n); }
@@ -303,34 +279,21 @@ export class People {
 
 // ------------------------------------------------------------------ Cheng on foot, in the 2D game's outfits
 const LOOKS = [
-  { shirt: '#f4f2ee', print: '#e8833a', pants: '#8f8256', hair: '#141018', skin: '#d6a179', gloves: '#141414', eyes: 'glasses' }, // Cheng (male): capybara tee, glasses
-  { shirt: '#fbf8f4', ruffle: true, pants: '#a28c69', hair: '#1a1414', skin: '#e2b08a', gloves: '#141414', eyes: 'shades', long: true }, // Cheng (female): ruffle top, shades
+  { shirt: '#f4f2ee', print: true, pants: '#80704a', hair: '#141018', skin: '#d6a179', body: { gloves: true, cargo: true, locks: 420, eyes: 'glasses' } }, // Cheng (male): capybara tee, glasses
+  { shirt: '#fbf8f4', pants: '#a28c69', hair: '#1a1414', skin: '#e2b08a', body: { female: true, gloves: true, cargo: true, ruffle: true, locks: 420, long: true, eyes: 'shades' } }, // Cheng (female): ruffle top, shades
 ];
-function chengMeshes(look) {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7 });
-  const S = rgb(look.shirt), P = rgb(look.pants), K = rgb(look.skin), H = rgb(look.hair), Gl = rgb(look.gloves);
-  const torsoExtra = [];
-  if (look.print) torsoExtra.push(bx(.02, .16, .2, .125, .34, 0, rgb(look.print)), bx(.02, .05, .05, .128, .38, .05, [.1, .08, .06]), bx(.02, .05, .05, .128, .38, -.05, [.1, .08, .06]));
-  if (look.ruffle) torsoExtra.push(paint(new THREE.CylinderGeometry(.21, .26, .1, 10).scale(.7, 1, 1).translate(0, .05, 0).toNonIndexed(), S),
-    paint(new THREE.CylinderGeometry(.2, .24, .08, 10).scale(.7, 1, 1).translate(0, .5, 0).toNonIndexed(), S));
-  const eye = look.eyes === 'shades' ? [.03, .03, .035] : [.6, .7, .75], frame = [.05, .05, .06];
-  const headExtra = [bx(.025, .045, .07, .118, .22, .045, eye), bx(.025, .045, .07, .118, .22, -.045, eye), bx(.02, .015, .2, .122, .245, 0, frame),
-    bx(.06, .06, .2, -.02, .31, 0, H), bx(.05, .05, .07, .05, .315, .05, H), bx(.05, .05, .06, .03, .32, -.06, H)]; // eyewear, messy hair
-  const g = { root: new THREE.Group(), body: new THREE.Group() };
-  g.root.add(g.body);
-  const add = (geo, x, y, z) => { const o = new THREE.Group(); o.position.set(x, y, z); o.add(new THREE.Mesh(geo, mat)); g.body.add(o); return o; };
-  add(torsoGeo(S, torsoExtra), 0, .88, 0);
-  add(merge([headGeo(K, headExtra), hairGeo(H), ...(look.long ? [longHairGeo(H)] : [])]), 0, 1.46, 0);
-  g.legL = add(legGeo(P, [.12, .12, .13]), 0, .88, .09); g.legR = add(legGeo(P, [.12, .12, .13]), 0, .88, -.09);
-  g.armL = add(armGeo(K, Gl), 0, 1.4, .255); g.armR = add(armGeo(K, Gl), 0, 1.4, -.255);
-  return g;
+function chengMesh(look) {
+  const v = (c, a = 0) => { const k = code(c, [0, 0, 0, 0]); return { value: new THREE.Vector4(k[0] / 255, k[1] / 255, k[2] / 255, a) }; }, pose = { value: new THREE.Vector4() };
+  const g = { root: new THREE.Group(), body: new THREE.Group(), pose: pose.value };
+  g.body.add(new THREE.Mesh(bodyGeometry({ ...look.body, seg: 22, sub: 3 }), bodyMaterial({ fine: true, print: look.print, uniforms: { iA: v(look.shirt), iB: v(look.pants, .72), iC: v(look.skin), iD: v(look.hair), iP: pose } })));
+  g.root.add(g.body, footShadow()); return g;
 }
 
 export class Walker {
   constructor(scene, lookIndex) {
-    this.g = chengMeshes(LOOKS[lookIndex] || LOOKS[0]);
+    this.g = chengMesh(LOOKS[lookIndex] || LOOKS[0]);
     this.mesh = this.g.root; this.mesh.visible = false; scene.add(this.mesh);
-    Object.assign(this, { x: 0, z: 0, a: 0, vx: 0, vz: 0, hp: 100, phase: 0, down: 0, fall: 0, y: 0 });
+    Object.assign(this, { x: 0, z: 0, a: 0, vx: 0, vz: 0, hp: 100, phase: 0, amp: 0, down: 0, fall: 0, y: 0 });
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return this.vx * Math.cos(this.a) + this.vz * Math.sin(this.a); }
@@ -367,13 +330,12 @@ export class Walker {
         const sd = Math.sign(lz) || 1; hit = Math.max(hit, rs); this.knock(c.vx * .5 - sa * sd * 4, c.vz * .5 + ca * sd * 4, 1.4); c.vx *= .8; c.vz *= .8;
       }
     }
-    this.phase += this.speed * dt * 3.6;
+    this.phase += this.speed * dt * 6.2832 / (1.3 + .25 * this.speed); this.amp += (strideOf(this.speed) - this.amp) * Math.min(1, dt * 10);
     this.y = groundY(C, net, this.x, this.z);
     return hit;
   }
   sync() {
-    const g = this.g, sw = Math.sin(this.phase) * Math.min(.85, this.speed * .17);
-    g.root.position.set(this.x, this.y + this.fall * .1, this.z); g.root.rotation.y = -this.a; g.body.rotation.z = this.fall * Math.PI / 2;
-    g.legL.rotation.z = sw; g.legR.rotation.z = -sw; g.armL.rotation.z = -sw * .8; g.armR.rotation.z = sw * .8;
+    const g = this.g; g.pose.set(this.phase, this.amp, runOf(this.speed), 0);
+    g.root.position.set(this.x, this.y, this.z); g.root.rotation.y = -this.a; g.body.rotation.z = this.fall * Math.PI / 2; g.body.position.y = this.fall * .13;
   }
 }

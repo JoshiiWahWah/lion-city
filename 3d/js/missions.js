@@ -454,7 +454,7 @@ export class Missions {
   }
   spawnGang(gang, near, d0, d1, type) {
     const C = this.C, E = this.traffic.spawnEdges;
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < 8000; i++) {
       const ei = E[Math.floor(rand() * E.length)], e = C.edges[ei];
       if (e.k > 5 || e.br || e.l > 0) continue;
       const dir = e.o ? 1 : rand() < .5 ? 1 : -1, p = edgePose(C, ei, rand() * e.len, dir, e.w / 4), d = Math.hypot(p.x - near.x, p.z - near.z);

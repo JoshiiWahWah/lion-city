@@ -2,12 +2,15 @@
 import * as THREE from 'three';
 import { loadCity, buildCityMeshes, edgePose, route, segDist, glowTexture, wallContacts } from './city.js';
 import { setupFx } from './fx.js';
-import { Car, barMats } from './car.js';
+import { U } from './shade.js';
+import { Car } from './car.js';
+import { BAR } from './carbody.js';
 import { Traffic, Police, collideAll } from './ai.js';
 import { Hud, setupTouch } from './hud.js';
 import { Sound } from './sound.js';
-import { People, Walker } from './people.js';
+import { People, Walker, groundY } from './people.js';
 import { Missions } from './missions.js';
+import { Spray } from './spray.js';
 
 const $ = id => document.getElementById(id);
 const SAVE = 'lioncity3d.v1';
@@ -15,8 +18,8 @@ const touch = matchMedia('(pointer: coarse)').matches;
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })();
 let quality = saved.qualityPick || (touch || Math.min(screen.width, screen.height) < 700 ? 'low' : 'high'); // auto unless the player chose
 const QUALITY = {
-  high: { mirror: 1024, rain: 9000, trees: 2600, traffic: 55, police: 6, peds: 240, pr: Math.min(devicePixelRatio, 2), samples: 4, far: 3200 },
-  low: { mirror: 0, rain: 3000, trees: 900, traffic: 26, police: 4, peds: 100, pr: Math.min(devicePixelRatio, 1.25), samples: 0, far: 2000 },
+  high: { mirror: 2, rain: 3200, trees: 2600, traffic: 55, police: 6, peds: 200, pr: Math.min(devicePixelRatio, 1.5), samples: 4, blur: 9, far: 3000, spray: 260 },
+  low: { mirror: 4, rain: 900, trees: 700, traffic: 26, police: 4, peds: 90, pr: Math.min(devicePixelRatio, 1.25), samples: 0, blur: 0, far: 2000, spray: 70 },
 };
 const Q = { ...QUALITY[quality] };
 const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false,
@@ -56,11 +59,11 @@ async function fetchMap(url) {
 }
 const frameWait = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
-let C, fx, hud, traffic, police, player, city, headlight, race, people, walker, missions;
+let C, fx, hud, traffic, police, player, city, race, people, walker, missions, spray;
 let parked = []; // cars the player got out of and left behind
 const focus = () => G.foot ? walker : player; // whoever the camera, traffic and police follow
-window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return player; }, get race() { return race; }, get traffic() { return traffic; }, get police() { return police; },
-  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, get missions() { return missions; }, get hud() { return hud; },
+window.LC3D = { G, scene, camera, renderer, get C() { return C; }, get player() { return player; }, get race() { return race; }, get traffic() { return traffic; }, get police() { return police; },
+  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, get missions() { return missions; }, get hud() { return hud; }, get fx() { return fx; },
   addHeat: (n, w) => addHeat(n, w), toggleFoot: () => toggleFoot() }; // handle for testing in the console
 (async () => {
   try {
@@ -68,15 +71,14 @@ window.LC3D = { G, scene, camera, get C() { return C; }, get player() { return p
     $('loadmsg').textContent = 'Building the city…'; await frameWait();
     C = loadCity(data);
     city = buildCityMeshes(C, scene, Q);
-    fx = setupFx(renderer, scene, camera, C, Q);
+    fx = setupFx(renderer, scene, camera, C, Q, city.lights);
     hud = new Hud(C);
     traffic = new Traffic(C, scene, Q.traffic);
     police = new Police(C, scene, Q.police);
-    player = new Car('sports', '#c4c8ce', scene); // the grey sports car from the 2D game, a shade lighter to read at night
-    headlight = new THREE.SpotLight(0xfff1dc, 500, 80, .55, .55, 1.5); headlight.position.set(1.6, 1, 0); headlight.target.position.set(18, 0, 0);
-    player.mesh.add(headlight, headlight.target);
+    player = new Car('sports', '#848a91', scene); // the grey sports car from the 2D game
     people = new People(C, scene, Q.peds, camera);
     walker = new Walker(scene, look);
+    spray = new Spray(scene, Q.spray);
     race = setupRace();
     missions = new Missions({ C, scene, people, traffic, hud, sound, G, look, touch, ownCar: player, api: {
       player: () => player, focus, cars: () => allCars(), addHeat: (n, why) => addHeat(n, why), park: car => { parked.push(car); trimParked(); },
@@ -257,7 +259,7 @@ function exitCar() {
   walker.place(spot.x, spot.z, c.a); walker.hp = Math.max(walker.hp, 1);
   if (sp > 8) { walker.knock(c.vx * .5, c.vz * .5, 1.2); walker.hp -= Math.min(40, (sp - 8) * 2.5); sound.knock(sp); } // bailed out at speed
   c.rolling = sp > .5; c.throttle = 0; c.steer = 0; c.hand = false; c.brake = 0; c.mesh.userData.brake.visible = false;
-  G.foot = true; walker.mesh.visible = true; walker.sync(); headlight.visible = false; // engine and lights off
+  G.foot = true; walker.mesh.visible = true; walker.sync(); // engine and lights off (the headlights follow G.foot)
 }
 function enterCar() {
   const c = nearestCar();
@@ -268,9 +270,9 @@ function enterCar() {
     traffic.take(c); people.driverOut(c, t.police ? 'Eh! Police car!' : 'Oi! My car!');
     if (t.police) crime(2, 'You stole a police car.'); else crime(1, 'Carjacking.');
   } else if (cop) { police.list.splice(police.list.indexOf(cop), 1); c.kin = false; crime(2, 'You stole a police car.'); }
-  if (c !== player) { parked = parked.filter(o => o !== c); parked.push(player); player = c; player.mesh.add(headlight, headlight.target); trimParked(); }
+  if (c !== player) { parked = parked.filter(o => o !== c); parked.push(player); player = c; trimParked(); }
   player.rolling = player.parked = false; player.vx *= .2; player.vz *= .2;
-  G.foot = false; walker.mesh.visible = false; headlight.visible = true; sound.knock(3);
+  G.foot = false; walker.mesh.visible = false; sound.knock(3);
 }
 function trimParked() { // keep a few left-behind cars about, not every one
   parked = parked.filter(c => { const far = Math.hypot(c.x - focus().x, c.z - focus().z) > 600; if (far) c.dispose(scene); return !far; });
@@ -295,7 +297,7 @@ $('snd').addEventListener('click', () => { G.muted = !G.muted; sound.setMuted(G.
 $('snd').textContent = G.muted ? 'Sound: off' : 'Sound: on';
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  if (fx) fx.resize(innerWidth, innerHeight);
+  if (fx) fx.resize();
   if (G.map) hud.bigMap($('bigmap'), focus(), allMarks());
 });
 
@@ -306,7 +308,7 @@ function setback(title, sub, fine, where) {
   hud.banner(title, sub, 3, 'bad'); $('fade').classList.add('on');
   setTimeout(() => {
     G.cash = Math.max(0, G.cash - fine); G.heat = 0; G.escapeT = G.bustT = 0; police.clear();
-    if (G.foot) { G.foot = false; walker.mesh.visible = false; headlight.visible = true; player.parked = false; where = where || G.safe; } // back in your car
+    if (G.foot) { G.foot = false; walker.mesh.visible = false; player.parked = false; where = where || G.safe; } // back in your car
     player.hp = 100; walker.hp = 100; player.rolling = false; if (where) player.place(where.x, where.z, where.a); else placeOnRoad(player, G.safe);
     people.clear(); people.fill(player.x, player.z);
     G.camYaw = player.a; save();
@@ -324,25 +326,48 @@ function addHeat(n, why) {
 
 // ------------------------------------------------------------------ frame
 let last = performance.now(), acc = 0;
-// Automatic High drops to Low when the frame rate stays under 24 for two 2-second spells in a row. A quality the player
-// picked is left alone, and the drop isn't saved: the next visit measures again (a laptop may be plugged in by then).
-const slow = { on: quality === 'high' && !saved.qualityPick, warm: 3, n: 0, ms: 0, spells: 0 }; // warm: first frames, while shaders compile
+// Holds the frame rate by drawing fewer pixels when it dips. If that isn't enough, automatic High drops to Low after two
+// 2-second spells under 24 fps. A quality the player picked stays (only its pixel count moves), and nothing is saved: the
+// next visit measures again (a laptop may be plugged in by then).
+const slow = { auto: quality === 'high' && !saved.qualityPick, warm: 3, n: 0, ms: 0, spells: 0, top: 1, hold: 0, was: 0, from: 1, fixed: false }; // warm: first frames, while shaders compile
 document.addEventListener('visibilitychange', () => { slow.warm = 3; slow.n = slow.ms = slow.spells = 0; }); // a hidden tab isn't a slow one
 function watchSpeed(ms) {
-  if (!slow.on || document.hidden || (slow.warm > 0 && slow.warm--)) return;
+  if (!fx || document.hidden || (slow.warm > 0 && slow.warm--)) return;
   if (ms > 900) { slow.n = slow.ms = slow.spells = 0; return; } // the browser parks covered windows at one frame a second: not a slow device
   slow.n++; if ((slow.ms += ms) < 2000) return;
-  slow.spells = slow.n / slow.ms * 1000 < 24 ? slow.spells + 1 : 0; slow.n = slow.ms = 0;
-  if (slow.spells === 2) { slow.on = false; goLow(); }
+  const fps = slow.n / slow.ms * 1000; slow.n = slow.ms = 0;
+  // first draw fewer pixels, and win them back when there's time to spare; Low is the last resort
+  const rescale = s => { fx.setScale(s); slow.warm = 2; };
+  if (--slow.hold < 0) slow.top = 1;
+  if (fps >= 42) slow.was = 0;
+  else if (!slow.fixed && slow.was && fps < slow.was * 1.04) { slow.fixed = true; rescale(slow.from); } // fewer pixels didn't help: something else sets the pace
+  else if (!slow.fixed && fx.scale > .61) { slow.was = fps; slow.from = fx.scale; slow.top = fx.scale - .03; slow.hold = 25; rescale(Math.max(.6, fx.scale * Math.max(.75, Math.sqrt(fps / 50)))); return; }
+  if (fps > 56 && fx.scale < slow.top - .01) { rescale(Math.min(slow.top, fx.scale + .1)); return; }
+  slow.spells = fps < 24 ? slow.spells + 1 : 0;
+  if (slow.auto && slow.spells === 2) { slow.auto = false; goLow(); }
 }
 function goLow() {
   quality = 'low'; Object.assign(Q, QUALITY.low); qualLabel();
-  renderer.setPixelRatio(Q.pr); fx.low(Q, innerWidth, innerHeight);
+  renderer.setPixelRatio(Q.pr); fx.low(Q);
   camera.far = Q.far; camera.updateProjectionMatrix();
   traffic.max = Q.traffic; police.max = Q.police; people.max = Q.peds;
   const tell = () => hud.feed('3D was running slowly, so graphics are now Low. Change it in the pause menu.');
   if (G.playing) tell(); else $('go').addEventListener('click', tell, { once: true });
 }
+// the lights that move: your headlights, and the red and blue of the two nearest police cars
+function movingLights(blink) {
+  const on = !G.foot, c = Math.cos(player.a), s = Math.sin(player.a);
+  U.uHeadP.value.set(player.x + c * 1.9, .75, player.z + s * 1.9); U.uHeadD.value.set(c * .995, -.06, s * .995); U.uHeadC.value.setRGB(on ? 1.5 : 0, on ? 1.35 : 0, on ? 1.1 : 0);
+  const f = camera.position, near = allCars().filter(o => o.type === 'police' && o.mesh.userData.lit).sort((a, b) => Math.hypot(a.x - f.x, a.z - f.z) - Math.hypot(b.x - f.x, b.z - f.z));
+  for (let i = 0; i < 2; i++) {
+    const o = near[i], p = U.uPL.value, k = U.uPC.value;
+    if (!o) { k[i * 2].setRGB(0, 0, 0); k[i * 2 + 1].setRGB(0, 0, 0); continue; }
+    const sx = -Math.sin(o.a) * .45, sz = Math.cos(o.a) * .45, b = (blink + i) % 2;
+    p[i * 2].set(o.x + sx, 1.9, o.z + sz, 1 / 560); p[i * 2 + 1].set(o.x - sx, 1.9, o.z - sz, 1 / 560);
+    k[i * 2].setRGB(b ? 1.7 : .1, .015, .05); k[i * 2 + 1].setRGB(.03, b ? .02 : .16, b ? .1 : 1.9);
+  }
+}
+const CAR = new THREE.Vector3(2.7, 2, 1.4), PERSON = new THREE.Vector3(.9, 2.1, .9); // what motion blur leaves sharp
 const fwdV = new THREE.Vector3(), camTarget = new THREE.Vector3(), camWant = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
@@ -351,10 +376,11 @@ function frame(now) {
   if (G.playing && !G.paused && !G.dlg && !G.map) step(dt);
   else if (!G.playing) { G.t += dt; const a = G.t * .05; camera.position.set(player.x + Math.cos(a) * 320, 120, player.z + Math.sin(a) * 320); camera.lookAt(player.x, 40, player.z); }
   const blink = Math.floor(G.t * 6) % 2;
-  barMats[0].color.setRGB(blink ? 5 : .25, .2, .2); barMats[1].color.setRGB(.2, .3, blink ? .25 : 6);
+  movingLights(blink);
+  BAR.red.value.setRGB(blink ? 20 : 1, .35, .6); BAR.blue.value.setRGB(.4, blink ? .3 : 2.6, blink ? 1.2 : 24);
   city.beaconMat.color.setRGB(Math.sin(G.t * 2.2) > .3 ? 4 : .25, .2, .15);
-  fx.update(G.t, camera.position);
-  fx.composer.render();
+  fx.update(G.t); city.updateTrees(camera.position);
+  fx.render(dt, G.playing ? focus().mesh : null, G.foot ? PERSON : CAR);
 }
 
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -413,6 +439,9 @@ function step(dt) {
     if (h.b.type === 'police' && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; addHeat(1, 'You rammed a police car.'); }
     else if (h.impact > 7 && G.heat === 0 && !G.busy && traffic.list.concat(police.list).some(o => (o.police || o.active !== undefined) && Math.hypot(o.car.x - player.x, o.car.z - player.z) < 90)) addHeat(1, 'Hit-and-run in front of the police.');
   }
+  for (const c of allCars()) { c.animate(dt); c.mesh.userData.detail(Math.hypot(c.x - camera.position.x, c.z - camera.position.z)); }
+  spray.update(dt, allCars(), camera.position);
+  for (const c of [player, ...parked]) { c.y += (Math.max(.02, groundY(C, people.net, c.x, c.z) + .01) - c.y) * Math.min(1, dt * 10); c.mesh.userData.lamps.value = c === player && !G.foot ? 1 : 0; c.sync(); }
   // pedestrians: walk, wait to cross, get out of the way, or get knocked down
   const pedHit = people.update(dt, f.x, f.z, allCars(), G.foot ? null : player, G.foot ? walker : null);
   if (pedHit > 0 && !G.busy) { sound.knock(pedHit * .6); crime(1, 'You knocked someone down.'); }
@@ -457,10 +486,10 @@ function step(dt) {
     if (Math.abs(camera.fov - 60) > .05) { camera.fov += (60 - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   } else { // chase, far chase, bumper
     G.camYaw += Math.atan2(Math.sin(player.a - G.camYaw), Math.cos(player.a - G.camYaw)) * Math.min(1, dt * (mode === 2 ? 20 : 4));
-    const back = [8.5 + sp * .06, 15 + sp * .08, -1.0][mode], up = [3.1, 6.6, 1.25][mode];
+    const back = [6.9 + sp * .01, 15 + sp * .08, -1.0][mode], up = [2.45, 6.6, 1.25][mode];
     fwdV.set(Math.cos(G.camYaw), 0, Math.sin(G.camYaw));
     camWant.set(player.x - fwdV.x * back, up, player.z - fwdV.z * back);
-    if (mode === 2) camera.position.copy(camWant); else camera.position.lerp(camWant, 1 - Math.exp(-dt * 7));
+    if (mode === 2) camera.position.copy(camWant); else camera.position.lerp(camWant, 1 - Math.exp(-dt * (mode ? 7 : 10)));
     camTarget.set(player.x + fwdV.x * (mode === 2 ? 20 : 5), mode === 2 ? 1.1 : 1.4, player.z + fwdV.z * (mode === 2 ? 20 : 5));
     camera.lookAt(camTarget);
     const fov = 60 + Math.min(16, sp * .3);

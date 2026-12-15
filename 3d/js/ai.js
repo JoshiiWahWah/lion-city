@@ -131,7 +131,7 @@ export class Police {
   constructor(C, scene, max) { Object.assign(this, { C, scene, max, list: [] }); }
   spawnNear(px, pz, spawnEdges) {
     const C = this.C;
-    for (let tries = 0; tries < 20; tries++) {
+    for (let tries = 0; tries < 3000; tries++) { // most tries land elsewhere on the map
       const ei = spawnEdges[Math.floor(rand() * spawnEdges.length)], e = C.edges[ei];
       const p = edgePose(C, ei, rand() * e.len, rand() < .5 ? 1 : -1, 0), d = Math.hypot(p.x - px, p.z - pz);
       if (d < 110 || d > 240) continue;

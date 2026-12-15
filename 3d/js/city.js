@@ -1,6 +1,9 @@
 // The real city from OpenStreetMap: lookups (road graph, collision, water) and the 3D meshes.
 // World frame: x east, y up, z south, metres. Map data arrives in decimetres.
 import * as THREE from 'three';
+import { LIGHT, lightUniforms, lit, wetMaterial, NOMIRROR } from './shade.js';
+import { buildBlocks } from './blocks.js';
+import { plantTrees } from './greenery.js';
 
 const CELL = 25; // metres, for the road and wall grids
 const key = (ix, iz) => ix * 100003 + iz;
@@ -47,10 +50,10 @@ export function loadCity(data) {
   const [lat0, lon0] = data.origin, [kx, kz] = data.k;
   C.toXZ = (lat, lon) => [(lon - lon0) * kx, -(lat - lat0) * kz];
   C.nodes = data.nodes.map(([x, z]) => [x / 10, z / 10]);
-  C.edges = data.edges.map(e => {
+  C.edges = data.edges.map((e, i) => {
     const pts = pts2(e.p), cum = [0];
     for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-    return { a: e.a, b: e.b, pts, cum, len: cum[cum.length - 1] || .01, w: e.w, k: e.k, o: e.o, name: e.n >= 0 ? data.names[e.n] : '', br: e.br, l: e.l, ln: e.ln };
+    return { i, a: e.a, b: e.b, pts, cum, len: cum[cum.length - 1] || .01, w: e.w, k: e.k, o: e.o, name: e.n >= 0 ? data.names[e.n] : '', br: e.br, l: e.l, ln: e.ln };
   });
   C.out = C.nodes.map(() => []); C.und = C.nodes.map(() => []);
   C.edges.forEach((e, i) => {
@@ -209,57 +212,10 @@ export function nearestNode(C, x, z, needOut = false) {
   return best;
 }
 
-// ------------------------------------------------------------------ textures
-function canvasTex(w, h, draw, srgb = true) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  return t;
-}
-// window atlas: 8 x 8 cells, each one window bay by one floor; style 0 glass tower, 1 office, 2 shophouse
-function windowTextures(style) {
-  const N = 8, S = 64, lit = [];
-  for (let i = 0; i < N * N; i++) {
-    const row = Math.floor(i / N), band = (row * 7 + 3) % 5 === 0; // some floors fully lit, like late office floors
-    lit.push(rand() < (band ? .8 : style === 2 ? .45 : .32) ? (rand() < .7 ? 0 : 1) : -1);
-  }
-  const warm = ['#ffd9a0', '#ffe7c2'], cool = ['#cfe3ff', '#e4efff'];
-  const paint = (g, emissive) => {
-    g.fillStyle = emissive ? '#000' : style === 0 ? '#3b4048' : '#d8d4cc'; g.fillRect(0, 0, N * S, N * S);
-    for (let i = 0; i < N * N; i++) {
-      const x = (i % N) * S, y = Math.floor(i / N) * S, L = lit[i];
-      let px, py, pw, ph;
-      if (style === 0) { px = x + 3; py = y + 6; pw = S - 6; ph = S - 12; }
-      else if (style === 1) { px = x + 12; py = y + 16; pw = S - 24; ph = S - 30; }
-      else { px = x + 16; py = y + 12; pw = S - 32; ph = S - 22; }
-      if (emissive) {
-        if (L >= 0) { g.fillStyle = (L ? cool : warm)[i % 2]; g.globalAlpha = .55 + rand() * .45; g.fillRect(px, py, pw, ph); g.globalAlpha = 1; }
-      } else {
-        g.fillStyle = L >= 0 ? (L ? '#9fb4cc' : '#c9a878') : style === 0 ? '#1d2836' : '#252a30'; g.fillRect(px, py, pw, ph);
-        if (style === 2) { g.fillStyle = 'rgba(0,0,0,.25)'; for (let k = 0; k < 4; k++) g.fillRect(px, py + k * ph / 4, pw, 2); } // shutters
-        if (style === 0) { g.fillStyle = 'rgba(255,255,255,.06)'; g.fillRect(px, py, pw, ph * .45); }
-      }
-    }
-  };
-  const map = canvasTex(N * S, N * S, g => paint(g, false)), emi = canvasTex(N * S, N * S, g => paint(g, true));
-  for (const t of [map, emi]) { t.anisotropy = 8; t.repeat.set(1 / N, 1 / N); } // geometry uv units are window cells
-  return { map, emi };
-}
-function asphalt() {
-  const map = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = '#5a5a60'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) { const v = 70 + rand() * 30 | 0; g.fillStyle = `rgb(${v},${v},${v + 3})`; g.fillRect(rand() * w, rand() * h, 2, 2); }
-    for (let i = 0; i < 6; i++) { g.fillStyle = 'rgba(20,20,24,.35)'; g.beginPath(); g.ellipse(rand() * w, rand() * h, 10 + rand() * 30, 6 + rand() * 14, rand() * 3, 0, 7); g.fill(); }
-  });
-  const rough = canvasTex(256, 256, (g, w, h) => { // puddles are smooth, so they mirror the lights
-    g.fillStyle = '#7a7a7a'; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 9; i++) { const r = g.createRadialGradient(0, 0, 0, 0, 0, 1); r.addColorStop(0, '#0c0c0c'); r.addColorStop(1, 'rgba(12,12,12,0)');
-      g.save(); g.translate(rand() * w, rand() * h); g.scale(14 + rand() * 30, 8 + rand() * 18); g.fillStyle = r; g.beginPath(); g.arc(0, 0, 1, 0, 7); g.fill(); g.restore(); }
-  }, false);
-  map.anisotropy = rough.anisotropy = 8;
-  return { map, rough };
-}
 export function glowTexture(inner = 'rgba(255,220,170,1)') {
-  return canvasTex(128, 128, (g, w) => { const r = g.createRadialGradient(w / 2, w / 2, 0, w / 2, w / 2, w / 2); r.addColorStop(0, inner); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, w, w); });
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, inner); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 // ------------------------------------------------------------------ geometry helpers
@@ -272,32 +228,22 @@ class Buf { // growable Float32Array
 }
 const Z2 = [0, 0];
 function dropArray() { this.array = null; } // once on the GPU the CPU copy is dead weight (main.js reloads if the GPU context is lost)
-class Builder { // non-indexed triangles with optional colour, in material groups; lean ones keep only position (and colour)
-  constructor(groups = 1, lean = false) { this.lean = lean; this.g = Array.from({ length: groups }, () => ({ p: new Buf(), n: new Buf(), u: new Buf(), c: new Buf() })); }
-  tri(gi, a, b, c, n, ua, ub, uc, col) {
-    const G = this.g[gi]; G.p.put(a); G.p.put(b); G.p.put(c);
-    if (!this.lean) { G.n.put(n); G.n.put(n); G.n.put(n); G.u.put(ua || Z2); G.u.put(ub || Z2); G.u.put(uc || Z2); }
-    if (col) { G.c.put(col); G.c.put(col); G.c.put(col); }
+class Builder { // flat triangles: positions, plus road coordinates or colours when a mesh needs them
+  constructor() { this.p = new Buf(); this.u = new Buf(); this.c = new Buf(); }
+  tri(a, b, c, ua, ub, uc, col) {
+    this.p.put(a); this.p.put(b); this.p.put(c);
+    if (ua) { this.u.put(ua); this.u.put(ub || Z2); this.u.put(uc || Z2); }
+    if (col) { this.c.put(col); this.c.put(col); this.c.put(col); }
   }
-  get empty() { return this.g.every(G => !G.p.n); }
-  geometry(withColor) {
-    const geo = new THREE.BufferGeometry(), cat = k => {
-      const out = new Float32Array(this.g.reduce((s, G) => s + G[k].n, 0)); let o = 0;
-      for (const G of this.g) { out.set(G[k].a.subarray(0, G[k].n), o); o += G[k].n; }
-      return out;
-    };
-    const put = (name, k, size) => geo.setAttribute(name, new THREE.BufferAttribute(cat(k), size).onUpload(dropArray));
-    let start = 0;
-    this.g.forEach((G, i) => { const cnt = G.p.n / 3; if (cnt) geo.addGroup(start, cnt, i); start += cnt; });
-    put('position', 'p', 3);
-    if (!this.lean) { put('normal', 'n', 3); put('uv', 'u', 2); }
-    if (withColor) put('color', 'c', 3);
-    geo.computeBoundingSphere();
-    this.g = null; // the scratch buffers can go now
+  get empty() { return !this.p.n; }
+  geometry(ox = 0, oz = 0) {
+    const geo = new THREE.BufferGeometry(), put = (name, B, size) => B.n && geo.setAttribute(name, new THREE.BufferAttribute(B.a.slice(0, B.n), size).onUpload(dropArray));
+    for (let i = 0; i < this.p.n; i += 3) { this.p.a[i] -= ox; this.p.a[i + 2] -= oz; }
+    put('position', this.p, 3); put('uv', this.u, 2); put('color', this.c, 3);
+    geo.computeBoundingSphere(); this.p = this.u = this.c = null;
     return geo;
   }
 }
-const UP = [0, 1, 0], DOWN = [0, -1, 0];
 function joinNormal(pts, i) { // unit left normal at vertex i and its mitre factor
   const p = pts[i], a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
   let d1x = p[0] - a[0], d1z = p[1] - a[1], d2x = b[0] - p[0], d2z = b[1] - p[1];
@@ -307,7 +253,11 @@ function joinNormal(pts, i) { // unit left normal at vertex i and its mitre fact
   let nx = d1z + d2z, nz = -d1x - d2x; const nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
   return [nx, nz, Math.min(2.5, 1 / Math.max(.2, nx * d1z - nz * d1x))];
 }
-function ribbon(B, gi, pts, hw, y, uScale, col) { // flat strip along a polyline, mitred joins
+function lapped(pts) { // 12 cm longer at both ends, so no hairline of ground shows where two pieces of road meet
+  const past = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * .12, p[1] + (p[1] - q[1]) / l * .12]; }, n = pts.length;
+  return n < 2 ? pts : [past(pts[0], pts[1]), ...pts.slice(1, -1), past(pts[n - 1], pts[n - 2])];
+}
+function ribbon(B, pts, hw, y, uScale, col) { // flat strip along a polyline, mitred joins
   if (pts.length < 2) return;
   const L = [], R = [], U = [0];
   for (let i = 0; i < pts.length; i++) {
@@ -316,8 +266,8 @@ function ribbon(B, gi, pts, hw, y, uScale, col) { // flat strip along a polyline
     if (i) U.push(U[i - 1] + Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) / uScale);
   }
   for (let i = 0; i < pts.length - 1; i++) {
-    B.tri(gi, L[i], R[i], L[i + 1], UP, [U[i], 0], [U[i], 1], [U[i + 1], 0], col);
-    B.tri(gi, R[i], R[i + 1], L[i + 1], UP, [U[i], 1], [U[i + 1], 1], [U[i + 1], 0], col);
+    B.tri(L[i], R[i], L[i + 1], [U[i], 0], [U[i], 1], [U[i + 1], 0], col);
+    B.tri(R[i], R[i + 1], L[i + 1], [U[i], 1], [U[i + 1], 1], [U[i + 1], 0], col);
   }
 }
 function offsetLine(pts, off) { // polyline shifted to the left by off metres
@@ -331,7 +281,7 @@ function dashes(B, pts, hw, y, dash, gap, trim0, trim1, col) { // dashed (gap > 
   for (let s = trim0; s < total - trim1 - .5; s += step) {
     const e = Math.min(total - trim1, s + (gap > 0 ? dash : step));
     const seg = [at(s)]; for (let i = 1; i < pts.length - 1; i++) if (cum[i] > s && cum[i] < e) seg.push(pts[i]); seg.push(at(e));
-    ribbon(B, 0, seg, hw, y, 1, col);
+    ribbon(B, seg, hw, y, 1, col);
   }
 }
 function shapesOf(polys) { // THREE shapes in the x/-z plane (rotate -90 deg about x to lay them flat)
@@ -343,148 +293,133 @@ function shapesOf(polys) { // THREE shapes in the x/-z plane (rotate -90 deg abo
 }
 function flatMesh(polys, y, mat) {
   const geo = new THREE.ShapeGeometry(shapesOf(polys)); geo.rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(geo, mat); m.position.y = y; return m;
+  const m = new THREE.Mesh(geo, mat); m.position.y = y; m.layers.set(NOMIRROR); return m;
 }
-const layerMat = (opts, order) => new THREE.MeshStandardMaterial({ ...opts, polygonOffset: true, polygonOffsetFactor: -order, polygonOffsetUnits: -order * 2 });
-
-const PASTEL = ['#e8b4b4', '#b8dcc0', '#f0dca0', '#a8cce8', '#f4ead8', '#d4b8e0', '#f0c49c', '#c8e0a8'];
-const GLASS = ['#7f9fb8', '#6f8fa8', '#9fb2c0', '#8aa0a6', '#a89a86', '#5f7f9a'];
-const CONCRETE = ['#cfc8bc', '#b8b4ac', '#d8d0c0', '#a8a49c', '#c4bcb0', '#e0dcd2'];
-const hex = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; };
-const pick = list => list[Math.floor(rand() * list.length)];
 
 // ------------------------------------------------------------------ meshes
 export function buildCityMeshes(C, scene, q) {
   const root = new THREE.Group(); scene.add(root);
   const { x0, z0, x1, z1 } = C.bounds, W = x1 - x0, H = z1 - z0;
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(W + 3000, H + 3000).rotateX(-Math.PI / 2),
-    new THREE.MeshStandardMaterial({ color: 0x2c2b2f, roughness: .95 }));
-  ground.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); root.add(ground);
-  root.add(flatMesh(C.green, .06, layerMat({ color: 0x2f4a2c, roughness: 1 }, 2)));
-  root.add(flatMesh(C.plaza, .07, layerMat({ color: 0x5f5a54, roughness: .7 }, 3)));
-  // footpaths, roads, road paint and buildings go in 500 m chunks, so the ones off screen are skipped; each chunk is built and let go in turn
+  const limited = [], upTo = (m, x, z, far) => { limited.push([m, x, z, far]); return m; }; // things too fine to see from afar are only drawn within `far` metres
+  const flat = (geo, mat, x = 0, z = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, 0, z); m.layers.set(NOMIRROR); root.add(m); return m; };
+  flat(new THREE.PlaneGeometry(W + 6000, H + 6000).rotateX(-Math.PI / 2), wetMaterial('bare'), (x0 + x1) / 2, (z0 + z1) / 2);
+  root.add(flatMesh(C.green, .06, wetMaterial('grass', 2)), flatMesh(C.plaza, .07, wetMaterial('plaza', 3)));
+  // footpaths, roads, road paint and buildings go in square chunks, so the ones off screen are skipped; each chunk is built and let go in turn
   const byChunk = (list, at, CH = 500) => {
     const m = new Map();
     for (const it of list) { const [x, z] = at(it), k = key(Math.floor(x / CH), Math.floor(z / CH)); (m.get(k) || m.set(k, []).get(k)).push(it); }
     return [...m.values()];
   };
-  const pathMat = layerMat({ color: 0x6b6660, roughness: .55 }, 4);
+  const mid = (p, CH = 500) => [(Math.floor(p[0] / CH) + .5) * CH, (Math.floor(p[1] / CH) + .5) * CH];
+  const pathMat = wetMaterial('path', 4);
   for (const list of byChunk(C.paths, p => p.pts[0])) {
-    const PB = new Builder();
-    for (const p of list) ribbon(PB, 0, p.pts, p.w / 2, p.br ? .17 : .09, 4);
-    root.add(new THREE.Mesh(PB.geometry(), pathMat));
+    const PB = new Builder(), o = mid(list[0].pts[0]);
+    for (const p of list) ribbon(PB, p.pts, p.w / 2, p.br ? .17 : .09, 4);
+    upTo(flat(PB.geometry(...o), pathMat, ...o), ...o, 1400);
   }
-  root.add(flatMesh(C.decks, .16, layerMat({ color: 0x77757a, roughness: .6 }, 5)));
+  root.add(flatMesh(C.decks, .16, wetMaterial('plaza', 5)));
 
-  // roads and Singapore-style markings: white dashed lanes, single yellow kerb lines
-  const tex = asphalt(), deg = C.und.map(a => a.length), WHITE = [.92, .92, .88], YELLOW = [.95, .72, .12];
-  const roadMat = layerMat({ map: tex.map, roughnessMap: tex.rough, roughness: 1, metalness: 0, color: 0xffffff, envMapIntensity: 1.8 }, 6);
-  const paintMat = new THREE.MeshBasicMaterial({ vertexColors: true, color: 0xa8a8a8, polygonOffset: true, polygonOffsetFactor: -8, polygonOffsetUnits: -16 }); // road paint is retroreflective, so it reads at night
+  // roads and Singapore-style markings: white dashed lanes, stop lines, single yellow kerb lines, and raised kerbs (striped black and white on the main roads)
+  const deg = C.und.map(a => a.length), WHITE = [.92, .92, .88], YELLOW = [.95, .66, .08], roadMat = wetMaterial('road', 6), paintMat = wetMaterial('paint', 8);
+  const kerbMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: lightUniforms(),
+    vertexShader: 'varying vec3 vWP; varying vec2 vU; void main() { vec4 w = modelMatrix * vec4(position, 1.); vWP = w.xyz; vU = uv; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `varying vec3 vWP; varying vec2 vU; ${LIGHT}
+      void main() { float d = length(cameraPosition - vWP), aa = clamp(d * uPx * 2., .01, .5), s = smoothstep(.25 - aa * .5, .25 + aa * .5, abs(fract(vU.x) - .5)), n = texture2D(uNoise, vec2(vWP.x + vWP.z, vWP.y) * .13).g;
+        vec3 alb = vU.y > .5 ? mix(vec3(.035), vec3(.46, .45, .42), s) : vec3(.19, .185, .175); alb *= .65 + .5 * n;
+        vec3 l = lampAt(vWP); gl_FragColor = vec4(fogged(alb * (uSkyA * .8 + l + movingLight(vWP, vec3(0., 1., 0.))), d, 0.), 1.); }` });
   for (const list of byChunk(C.edges, e => e.pts[0])) {
-    const RB = new Builder(), MB = new Builder(1, true);
+    const RB = new Builder(), MB = new Builder(), KB = new Builder(), o = mid(list[0].pts[0]);
     for (const e of list) {
       const y = .18 + Math.max(0, e.l) * .012;
-      ribbon(RB, 0, e.pts, e.w / 2, y, 10);
+      ribbon(RB, lapped(e.pts), e.w / 2, y, 10);
       if (e.k === 6) continue;
       const t0 = deg[e.a] >= 3 ? 8 : 0, t1 = deg[e.b] >= 3 ? 8 : 0, my = y + .03;
       dashes(MB, offsetLine(e.pts, e.w / 2 - .35), .07, my, 0, 0, t0, t1, YELLOW);
       dashes(MB, offsetLine(e.pts, -e.w / 2 + .35), .07, my, 0, 0, t0, t1, YELLOW);
       const lanes = e.ln || Math.max(1, Math.round(e.w / 3.4));
       if (!e.o && e.w >= 6) {
-        dashes(MB, e.pts, .08, my, 3, 6, t0, t1, WHITE);
+        if (e.w >= 13) for (const o2 of [.16, -.16]) dashes(MB, offsetLine(e.pts, o2), .06, my, 0, 0, t0, t1, WHITE); // double white line down the middle of wide two-way roads
+        else dashes(MB, e.pts, .08, my, 3, 6, t0, t1, WHITE);
         const per = Math.max(1, Math.floor(lanes / 2));
-        for (let i = 1; i < per; i++) { const o = (e.w / 2) * i / per; dashes(MB, offsetLine(e.pts, o), .06, my, 3, 6, t0, t1, WHITE); dashes(MB, offsetLine(e.pts, -o), .06, my, 3, 6, t0, t1, WHITE); }
+        for (let i = 1; i < per; i++) { const o2 = (e.w / 2) * i / per; dashes(MB, offsetLine(e.pts, o2), .06, my, 3, 6, t0, t1, WHITE); dashes(MB, offsetLine(e.pts, -o2), .06, my, 3, 6, t0, t1, WHITE); }
       } else if (e.o && lanes >= 2) {
         for (let i = 1; i < lanes; i++) dashes(MB, offsetLine(e.pts, -e.w / 2 + e.w * i / lanes), .06, my, 3, 6, t0, t1, WHITE);
       }
-    }
-    root.add(new THREE.Mesh(RB.geometry(), roadMat));
-    if (!MB.empty) root.add(new THREE.Mesh(MB.geometry(true), paintMat));
-  }
-  const PP = new Builder();
-  for (const [ax, az, bx, bz] of C.parapets) {
-    const l = Math.hypot(bx - ax, bz - az), n = [(bz - az) / l, 0, -(bx - ax) / l], m = [-n[0], 0, -n[2]];
-    const a0 = [ax, .15, az], b0 = [bx, .15, bz], a1 = [ax, 1.05, az], b1 = [bx, 1.05, bz];
-    PP.tri(0, a0, b1, b0, n); PP.tri(0, a0, a1, b1, n); PP.tri(0, a0, b0, b1, m); PP.tri(0, a0, b1, a1, m);
-  }
-  if (C.parapets.length) root.add(new THREE.Mesh(PP.geometry(), new THREE.MeshStandardMaterial({ color: 0x8c8a86, roughness: .8 })));
-
-  // buildings
-  const styles = [windowTextures(0), windowTextures(1), windowTextures(2)];
-  const wallMats = styles.map((s, i) => new THREE.MeshStandardMaterial({ map: s.map, emissiveMap: s.emi, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true,
-    roughness: i === 0 ? .25 : .8, metalness: i === 0 ? .55 : 0, envMapIntensity: i === 0 ? 1.4 : .5 }));
-  for (const m of wallMats) m.onBeforeCompile = sh => { // a lit window right beside the camera is a soft glow, not a floodlight (it's the far ones that make the skyline)
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance *= mix(.3, 1., smoothstep(6., 32., length(vViewPosition)));');
-  };
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x55545a, roughness: .9, vertexColors: true });
-  const beacons = [], chunks = byChunk(C.buildings.filter(b => b.rings[0].length >= 3), b => b.rings[0][0]);
-  for (const list of chunks) {
-    const B = new Builder(4);
-    for (const b of list) {
-      const outer = b.rings[0];
-      const foot = Math.abs(area(outer)), style = b.h >= 60 ? 0 : (b.h <= 16 && foot < 900 ? 2 : 1);
-      const col = hex(b.c || pick(style === 0 ? GLASS : style === 2 ? PASTEL : CONCRETE));
-      const bay = style === 0 ? 3 : style === 2 ? 4.5 : 3.6, floor = style === 0 ? 4 : 3.5, u0 = Math.floor(rand() * 8), v0 = Math.floor(rand() * 8);
-      const rings = b.rings.map((r, i) => (i === 0) === (area(r) > 0) ? r : r.slice().reverse()); // outer positive, holes negative
-      const top = b.h, bot = b.mh;
-      for (const r of rings) {
-        let u = u0;
-        for (let i = 0; i < r.length; i++) {
-          const p = r[i], qq = r[(i + 1) % r.length], len = Math.hypot(qq[0] - p[0], qq[1] - p[1]); if (len < .05) continue;
-          const n = [(qq[1] - p[1]) / len, 0, -(qq[0] - p[0]) / len];
-          const pb = [p[0], bot, p[1]], qb = [qq[0], bot, qq[1]], qt = [qq[0], top, qq[1]], pt = [p[0], top, p[1]];
-          const ua = u, ub = u + len / bay, vb = v0 + bot / floor, vt = v0 + top / floor;
-          B.tri(style, pb, qt, qb, n, [ua, vb], [ub, vt], [ub, vb], col);
-          B.tri(style, pb, pt, qt, n, [ua, vb], [ua, vt], [ub, vt], col);
-          u = ub;
-        }
+      if (e.k <= 4 && e.len > 24 && !e.br) for (const [t, back] of [[t1, false], [t0, true]]) { // stop lines, across the lanes that arrive at the junction
+        if (!t || (back && e.o)) continue;
+        const P = edgePose(C, e.i, e.len - 8, back ? -1 : 1, 0), dx = Math.cos(P.a), dz = Math.sin(P.a), a = e.o ? -e.w / 2 + .5 : .3, b = e.w / 2 - .5; // left of travel is (dz, -dx)
+        ribbon(MB, [[P.x + dz * a, P.z - dx * a], [P.x + dz * b, P.z - dx * b]], .16, my, 1, WHITE);
       }
-      const contour = rings[0].map(([x, z]) => new THREE.Vector2(x, z)), holes = rings.slice(1).map(r => r.map(([x, z]) => new THREE.Vector2(x, z)));
-      let faces; try { faces = THREE.ShapeUtils.triangulateShape(contour, holes); } catch { faces = []; }
-      const all = [...contour, ...holes.flat()], rc = col.map(v => v * .55 + .12);
-      for (const [i, j, k] of faces) {
-        const A = all[i], Bv = all[j], Cv = all[k];
-        const cross = (Bv.x - A.x) * (Cv.y - A.y) - (Bv.y - A.y) * (Cv.x - A.x);
-        const [p1, p2] = cross > 0 ? [Bv, Cv] : [Cv, Bv]; // wind every roof triangle to face up
-        B.tri(3, [A.x, top, A.y], [p2.x, top, p2.y], [p1.x, top, p1.y], UP, null, null, null, rc);
-        if (bot > .5) B.tri(3, [A.x, bot, A.y], [p1.x, bot, p1.y], [p2.x, bot, p2.y], DOWN, null, null, null, rc);
+      if (e.k <= 5) for (const side of [1, -1]) { // kerbs, left out where another road joins
+        const L = offsetLine(e.pts, side * (e.w / 2 + .14)), v = e.k <= 2 ? 1 : 0; let run = [], u = 0;
+        const flush = () => { if (run.length > 1) for (let i = 1; i < run.length; i++) { const [ax, az, au] = run[i - 1], [bx, bz, bu] = run[i], l = Math.hypot(bx - ax, bz - az) || 1, nx = (bz - az) / l * .12, nz = -(bx - ax) / l * .12, hy = y + .14;
+          const q = (p1, p2, p3, p4) => { KB.tri(p1, p2, p3, [au, v], [bu, v], [bu, v]); KB.tri(p1, p3, p4, [au, v], [bu, v], [au, v]); };
+          q([ax - nx, hy, az - nz], [bx - nx, hy, bz - nz], [bx + nx, hy, bz + nz], [ax + nx, hy, az + nz]); q([ax - nx, y - .12, az - nz], [bx - nx, y - .12, bz - nz], [bx - nx, hy, bz - nz], [ax - nx, hy, az - nz]); q([ax + nx, y - .12, az + nz], [bx + nx, y - .12, bz + nz], [bx + nx, hy, bz + nz], [ax + nx, hy, az + nz]); } run = []; };
+        for (let i = 1; i < L.length; i++) { const [ax, az] = L[i - 1], [bx, bz] = L[i], l = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(l / 7)); let pend = null;
+          for (let j = i === 1 ? 0 : 1; j <= n; j++) { const x = ax + (bx - ax) * j / n, z = az + (bz - az) * j / n; if (C.roadAt(x, z, .06)) { if (pend) { run.push(pend); pend = null; } flush(); } else if (!run.length || j === n) { run.push([x, z, (u + l * j / n) / 2]); pend = null; } else pend = [x, z, (u + l * j / n) / 2]; } u += l; }
+        flush();
       }
-      if (b.h >= 120 && bot < 3) { let cx = 0, cz = 0; for (const [x, z] of outer) { cx += x; cz += z; } beacons.push([cx / outer.length, top + 1, cz / outer.length]); }
     }
-    root.add(new THREE.Mesh(B.geometry(true), [...wallMats, roofMat]));
+    flat(RB.geometry(...o), roadMat, ...o);
+    if (!MB.empty) upTo(flat(MB.geometry(...o), paintMat, ...o), ...o, 950);
+    if (!KB.empty) upTo(flat(KB.geometry(...o), kerbMat, ...o), ...o, 850);
   }
+  // railings: bridge parapets (a concrete upstand with steel rails) and the promenades along the water, which also get low lamps
+  const railMat = new THREE.ShaderMaterial({ side: THREE.DoubleSide, alphaToCoverage: q.samples > 0, uniforms: lightUniforms(),
+    vertexShader: 'varying vec3 vWP; varying vec2 vU; void main() { vec4 w = modelMatrix * vec4(position, 1.); vWP = w.xyz; vU = uv; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: `varying vec3 vWP; varying vec2 vU; ${LIGHT}
+      float bar(float x, float w, float a) { return clamp((w + a - abs(x)) / (2. * a), 0., 1.) * min(1., w / a); }
+      void main() { float d = length(cameraPosition - vWP), a = max(d * uPx * .6, .002), y = vWP.y, wall = step(0., vU.y), px = clamp(fwidth(vU.x) * .6, a, .5);
+        float post = bar(fract(vU.x / 1.8) * 1.8 - .9, .028, px), top = bar(y - 1.06, .035, a), c = max(top, post * step(y, 1.07)); for (int i = 0; i < 4; i++) c = max(c, bar(y - .30 - float(i) * .19, .011, a));
+        float base = wall * step(y, .62); c = max(c, base); ${q.samples > 0 ? 'if (c < .02) discard;' : 'if (c < .4) discard; c = 1.;'}
+        float n = texture2D(uNoise, vec2(vU.x, y) * .16).g, jn = 1. - .4 * smoothstep(.02 + px, .0, abs(fract(vU.x / 3.6) - .5) * 3.6); vec3 alb = mix(vec3(.10, .105, .115), vec3(.27, .265, .25) * (.6 + .6 * n) * jn * (.72 + .28 * smoothstep(.2, .6, y)), base);
+        gl_FragColor = vec4(fogged(alb * (uSkyA * .75 + uSkyB + lampAt(vWP) * .8 + movingLight(vWP, vec3(0., 1., 0.))), d, y), c); }` });
+  const PP = new Builder(), bollards = [];
+  const rail = (ax, az, bx, bz, u, v, h) => { const l = Math.hypot(bx - ax, bz - az), t = [u, v], r = [u + l, v]; PP.tri([ax, .1, az], [bx, .1, bz], [bx, h, bz], t, r, r); PP.tri([ax, .1, az], [bx, h, bz], [ax, h, az], t, r, t); return u + l; };
+  for (const [ax, az, bx, bz] of C.parapets) rail(ax, az, bx, bz, 0, 1, 1.12);
+  const walk = new Set(), WC = 8, wk = (x, z) => key(Math.floor(x / WC), Math.floor(z / WC));
+  for (const p of C.paths) for (let i = 1; i < p.pts.length; i++) { const [ax, az] = p.pts[i - 1], [bx, bz] = p.pts[i], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 4) || 1; for (let j = 0; j <= n; j++) walk.add(wk(ax + (bx - ax) * j / n, az + (bz - az) * j / n)); }
+  const strolled = (x, z) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) if (walk.has(wk(x + i * WC, z + j * WC))) return true; return false; };
+  for (const w of C.water) for (const ring of w.rings) { let u = 0, next = 6;
+    for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], l = Math.hypot(bx - ax, bz - az); if (l < .3) continue;
+      const nx = (bz - az) / l, nz = -(bx - ax) / l, n = Math.max(1, Math.round(l / 5)), mx = (ax + bx) / 2, mz = (az + bz) / 2, s = inPoly(mx + nx * 1.5, mz + nz * 1.5, w) ? -1 : 1;
+      for (let j = 0; j < n; j++, u += l / n) { const px = t => ax + (bx - ax) * t + nx * s * .5, pz = t => az + (bz - az) * t + nz * s * .5, x = px((j + .5) / n), z = pz((j + .5) / n);
+        if (x < x0 + 15 || x > x1 - 15 || z < z0 + 15 || z > z1 - 15 || !strolled(x, z) || C.roadAt(x, z, .8) || C.inBuilding(x, z) || C.inWater(x + nx * s * 2, z + nz * s * 2)) continue;
+        rail(px(j / n), pz(j / n), px((j + 1) / n), pz((j + 1) / n), u, -1, 1.12); if (u > next) { next = u + 11; bollards.push([x + nx * s * .4, z + nz * s * .4]); } } } }
+  if (!PP.empty) root.add(new THREE.Mesh(PP.geometry(), railMat));
 
-  // red aviation lights on the tall towers
-  const beaconMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, .25, .2), toneMapped: false });
-  const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(1.1, 8, 6), beaconMat, Math.max(1, beacons.length));
-  const M = new THREE.Matrix4(); beacons.forEach((p, i) => bm.setMatrixAt(i, M.makeTranslation(...p))); bm.count = beacons.length; root.add(bm);
+  const blocks = buildBlocks(C, root, byChunk, rand);
 
-  // street lamps along main roads, with light pools on the wet road
-  const lamps = [];
+  // street lamps along the roads: a tapering pole, a curved arm and a small bright head
+  const lamps = [], lights = [];
   C.edges.forEach((e, ei) => {
     if (e.k > 5 && e.k !== 7) return;
-    const step = e.k <= 2 ? 30 : 38, sides = e.w >= 10 ? [1, -1] : [1];
+    const step = e.k <= 2 ? 30 : 36, sides = e.w >= 10 ? [1, -1] : [1], warm = e.k <= 2 ? [1.75, 1.18, .66] : [1.6, .98, .46];
     for (const side of sides) for (let s = 8 + rand() * 10; s < e.len - 4; s += step) {
       const p = edgePose(C, ei, s, 1, side * (e.w / 2 + .9));
-      if (C.inBuilding(p.x, p.z) || C.inWater(p.x, p.z)) continue;
-      lamps.push([p.x, p.z, p.a + (side > 0 ? -Math.PI / 2 : Math.PI / 2)]);
+      if (C.inBuilding(p.x, p.z) || C.inWater(p.x, p.z) || C.roadAt(p.x, p.z, .2)) continue;
+      const a = p.a + (side > 0 ? Math.PI / 2 : -Math.PI / 2); lamps.push([p.x, p.z, a]); lights.push([p.x + Math.cos(a) * 2.4, p.z + Math.sin(a) * 2.4, ...warm]);
     }
   });
-  // lamps and trees are instanced in 1 km blocks, so the blocks off screen are skipped too
-  const blocks = list => byChunk(list, it => it, 1000);
+  for (const [x, z] of bollards) lights.push([x, z, .42, .28, .13]);
   const inst = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n); m.count = n; return m; };
-  const poleGeo = new THREE.CylinderGeometry(.11, .16, 9, 6).translate(0, 4.5, 0), poleMat = new THREE.MeshStandardMaterial({ color: 0x5a5e66, roughness: .6, metalness: .6 });
-  const headGeo = new THREE.BoxGeometry(1.6, .22, .5).translate(.8, 8.9, 0), headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.5, 1.7), toneMapped: false });
-  const poolGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    poolMat = new THREE.MeshBasicMaterial({ map: glowTexture('rgba(255,205,150,0.55)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-  const Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3(), SP = new THREE.Vector3(15, 1, 15);
-  for (const list of blocks(lamps)) {
-    const pole = inst(poleGeo, poleMat, list.length), head = inst(headGeo, headMat, list.length), pool = inst(poolGeo, poolMat, list.length);
-    list.forEach(([x, z, a], i) => {
-      Q.setFromAxisAngle(Y, -a); M.compose(P3.set(x, 0, z), Q, S1); pole.setMatrixAt(i, M); head.setMatrixAt(i, M);
-      M.compose(P3.set(x + Math.cos(a) * 2.2, .26, z + Math.sin(a) * 2.2), Q, SP); pool.setMatrixAt(i, M);
-    });
-    pool.renderOrder = 2; root.add(pole, head, pool);
+  const arm = new THREE.CatmullRomCurve3([[0, 0, 0], [0, 4, 0], [0, 7.6, 0], [.25, 8.7, 0], [1.1, 9.15, 0], [2.1, 9.2, 0]].map(p => new THREE.Vector3(...p)));
+  const poleGeo = new THREE.TubeGeometry(arm, 10, .075, 5), headGeo = new THREE.SphereGeometry(1, 6, 4).scale(.42, .075, .17).translate(2.45, 9.13, 0);
+  const poleMat = lit(new THREE.MeshStandardMaterial({ color: 0x3c4046, roughness: .5, metalness: .5 })), headMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(26, 17.5, 9.5), fog: false });
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3();
+  for (const list of byChunk(lamps, it => it, 400)) {
+    const pole = inst(poleGeo, poleMat, list.length), head = inst(headGeo, headMat, list.length);
+    list.forEach(([x, z, a], i) => { M.compose(P3.set(x, 0, z), Q.setFromAxisAngle(Y, -a), S1); pole.setMatrixAt(i, M); head.setMatrixAt(i, M); });
+    pole.computeBoundingSphere(); head.computeBoundingSphere(); root.add(pole, head); const o = mid(list[0], 400); upTo(pole, ...o, 750); upTo(head, ...o, 2300);
+  }
+
+  // promenade lamps, never drawn smaller than a pixel or two so a far shore keeps its string of lights
+  if (bollards.length) {
+    const g = new THREE.InstancedBufferGeometry(), pq = new THREE.PlaneGeometry(2, 2); g.index = pq.index; g.setAttribute('position', pq.attributes.position); g.setAttribute('at', new THREE.InstancedBufferAttribute(new Float32Array(bollards.flat()), 2)); g.instanceCount = bollards.length;
+    const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: lightUniforms(),
+      vertexShader: 'attribute vec2 at; uniform float uPx; varying vec2 vQ; varying float vK, vD; void main() { vQ = position.xy; vec4 p = viewMatrix * vec4(at.x, 1.25, at.y, 1.); float d = -p.z, r = max(.16, d * uPx * 1.5); vK = .16 / r * .16 / r; vK = max(vK, .10); vD = d; p.xy += position.xy * r; gl_Position = projectionMatrix * p; }',
+      fragmentShader: 'varying vec2 vQ; varying float vK, vD; uniform float uFogD; void main() { float r = length(vQ); gl_FragColor = vec4(vec3(11., 7., 3.2) * vK * smoothstep(1., .5, r) * exp(-pow(vD * uFogD, 1.35)), 1.); }' }));
+    m.frustumCulled = false; m.renderOrder = 6; root.add(m);
   }
 
   // rain trees: in parks and along the big roads. q.trees is per 13.4 km² (the Marina Bay slice it was tuned on); every park
@@ -498,24 +433,17 @@ export function buildCityMeshes(C, scene, q) {
     }
   }
   C.edges.forEach((e, ei) => {
-    if (e.k > 3) return;
-    for (let s = 6; s < e.len - 6; s += 13) {
-      const p = edgePose(C, ei, s, 1, e.w / 2 + 3.5);
+    if (e.k > 4 || e.br || e.l) return;
+    for (const side of [1, -1]) for (let s = 6 + rand() * 6; s < e.len - 6; s += e.k <= 2 ? 11 : 14) {
+      const p = edgePose(C, ei, s, 1, side * (e.w / 2 + 3.5));
       if (!C.inBuilding(p.x, p.z) && !C.inWater(p.x, p.z) && !C.roadAt(p.x, p.z, 1.2)) roadT.push([p.x, p.z]);
     }
   });
   const thin = (list, n) => list.length <= n ? list : list.filter(() => rand() < n / list.length);
-  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * .6)];
-  const trunkGeo = new THREE.CylinderGeometry(.25, .4, 4.6, 5).translate(0, 2.3, 0), trunkMat = new THREE.MeshStandardMaterial({ color: 0x3a2c22, roughness: 1 });
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1).scale(4.2, 2.1, 4.2).translate(0, 6, 0), crownMat = new THREE.MeshStandardMaterial({ color: 0x2f5636, roughness: .9 });
-  for (const list of blocks(trees)) {
-    const trunk = inst(trunkGeo, trunkMat, list.length), crown = inst(crownGeo, crownMat, list.length);
-    // canopies start 3.5 m up or more, above a person on the pavement and the camera behind them
-    list.forEach(([x, z], i) => { const s = .7 + rand() * .6, sy = .9 + rand() * .4; Q.setFromAxisAngle(Y, rand() * 6.28); M.compose(P3.set(x, 0, z), Q, new THREE.Vector3(s, sy, s)); trunk.setMatrixAt(i, M); crown.setMatrixAt(i, M); });
-    root.add(trunk, crown);
-  }
+  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * 3)];
+  const swapTrees = plantTrees(root, trees, byChunk, q.samples > 0), updateTrees = cam => { swapTrees(cam); for (const [m, x, z, far] of limited) m.visible = Math.hypot(cam.x - x, cam.z - z) < far; };
 
-  return { root, beaconMat, counts: { buildings: C.buildings.length, chunks: chunks.length, lamps: lamps.length, trees: trees.length, beacons: beacons.length } };
+  return { root, lights: lights.concat(blocks.spill), updateTrees, beaconMat: blocks.beaconMat, counts: { buildings: C.buildings.length, chunks: blocks.chunks, signs: blocks.signs, lamps: lamps.length, trees: trees.length, bollards: bollards.length, beacons: blocks.beacons } };
 }
 
 export function waterShapesGeometry(C) {
