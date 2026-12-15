@@ -79,7 +79,7 @@ export function setupFx(renderer, scene, camera, C, q) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
   scene.background = new THREE.Color(FOG);
   scene.fog = new THREE.FogExp2(FOG, .00085);
-  scene.add(skyDome());
+  const sky = skyDome(); sky.scale.setScalar(.25); scene.add(sky); // 1.5 km round the camera: inside the view distance on low too
   scene.environment = environment(renderer); scene.environmentIntensity = .8;
   scene.add(new THREE.HemisphereLight(0x6b7cac, 0x2a2830, 1.6));
   const moon = new THREE.DirectionalLight(0x8a9ad0, .8); moon.position.set(-300, 500, -200); scene.add(moon);
@@ -87,33 +87,41 @@ export function setupFx(renderer, scene, camera, C, q) {
   // the bay and the river: a real mirror on high quality, a glossy surface on low
   let water;
   const geo = waterShapesGeometry(C);
+  // emissive: a dusk-sky tint, as the stored reflections are nearly black at water level
+  const glossy = n => { n.repeat.set(60, 60); return new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x0b1828, emissive: 0x322f4e, roughness: .12, metalness: .6, normalMap: n, normalScale: new THREE.Vector2(.4, .4), envMapIntensity: 1.5 })); };
+  const addWater = () => { water.rotation.x = -Math.PI / 2; water.position.y = .05; scene.add(water); };
   if (q.mirror) {
     water = new Water(geo, { textureWidth: q.mirror, textureHeight: q.mirror, waterNormals: waterNormals(), sunDirection: new THREE.Vector3(-.3, .5, -.2).normalize(),
       sunColor: 0x8899cc, waterColor: 0x0a1a2c, distortionScale: 1.6, fog: true, alpha: 1 });
     water.material.uniforms.size.value = 3.5;
-  } else {
-    const n = waterNormals(); n.repeat.set(60, 60);
-    water = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0x0b1828, roughness: .12, metalness: .6, normalMap: n, normalScale: new THREE.Vector2(.4, .4), envMapIntensity: 1.5 }));
-  }
-  water.rotation.x = -Math.PI / 2; water.position.y = .05; scene.add(water);
+  } else water = glossy(waterNormals());
+  addWater();
 
   const rain = rainLines(q.rain); scene.add(rain);
 
   // render through a multisampled target so edges stay smooth with bloom on (the bloom pass sizes itself to half the screen)
   const size = renderer.getSize(new THREE.Vector2()), pr = renderer.getPixelRatio();
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, { type: THREE.HalfFloatType, samples: q.samples }));
+  const target = (w, h, samples) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples });
+  const composer = new EffectComposer(renderer, target(size.x * pr, size.y * pr, q.samples));
   composer.addPass(new RenderPass(scene, camera));
   const bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), .85, .55, .82);
   composer.addPass(bloom); composer.addPass(new OutputPass());
   composer.setSize(size.x, size.y);
 
   return {
-    composer, bloom, water, rain,
+    composer, bloom, rain,
     update(t, cam) {
+      sky.position.copy(cam);
       rain.material.uniforms.t.value = t; rain.material.uniforms.cam.value.copy(cam);
       if (water.material.uniforms && water.material.uniforms.time) water.material.uniforms.time.value = t * .6;
       else if (water.material.normalMap) water.material.normalMap.offset.set(t * .004, t * .003);
     },
     resize(w, h) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h); },
+    // switch to low quality while running: no mirror, no multisampling, less rain (the caller sets the pixel ratio first)
+    low(q, w, h) {
+      if (water.material.uniforms) { const n = water.material.uniforms.normalSampler.value; scene.remove(water); water.material.dispose(); water = glossy(n); addWater(); }
+      rain.geometry.setDrawRange(0, q.rain * 2);
+      composer.reset(target(w, h, q.samples)); this.resize(w, h);
+    },
   };
 }

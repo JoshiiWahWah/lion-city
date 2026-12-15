@@ -13,11 +13,12 @@ const $ = id => document.getElementById(id);
 const SAVE = 'lioncity3d.v1';
 const touch = matchMedia('(pointer: coarse)').matches;
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })();
-const quality = saved.qualityPick || (touch || Math.min(screen.width, screen.height) < 700 ? 'low' : 'high'); // auto unless the player chose
-const Q = {
+let quality = saved.qualityPick || (touch || Math.min(screen.width, screen.height) < 700 ? 'low' : 'high'); // auto unless the player chose
+const QUALITY = {
   high: { mirror: 1024, rain: 9000, trees: 2600, traffic: 55, police: 6, peds: 240, pr: Math.min(devicePixelRatio, 2), samples: 4, far: 3200 },
   low: { mirror: 0, rain: 3000, trees: 900, traffic: 26, police: 4, peds: 100, pr: Math.min(devicePixelRatio, 1.25), samples: 0, far: 2000 },
-}[quality];
+};
+const Q = { ...QUALITY[quality] };
 const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false,
   story: Math.max(0, Math.min(5, Math.floor(Number(saved.story) || 0))), done: saved.done && typeof saved.done === 'object' ? saved.done : {}, dlg: false, map: false }; // story: chapters finished
 // which Cheng: the 2D game's saved pick (0 male, 1 female)
@@ -287,7 +288,8 @@ $('mapBtn').addEventListener('click', () => { togglePause(); toggleMap(); });
 $('gigBtn').addEventListener('click', () => { togglePause(); missions.gig(); });
 $('mini').addEventListener('click', () => { if (touch) toggleMap(); });
 $('map').addEventListener('click', () => { if (G.map) toggleMap(); });
-$('qual').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'} (tap to switch)`;
+const qualLabel = () => { $('qual').textContent = `Graphics: ${quality === 'high' ? 'High' : 'Low'} (tap to switch)`; };
+qualLabel();
 $('qual').addEventListener('click', () => { save(quality === 'high' ? 'low' : 'high'); location.reload(); });
 $('snd').addEventListener('click', () => { G.muted = !G.muted; sound.setMuted(G.muted); save(); $('snd').textContent = G.muted ? 'Sound: off' : 'Sound: on'; });
 $('snd').textContent = G.muted ? 'Sound: off' : 'Sound: on';
@@ -322,9 +324,29 @@ function addHeat(n, why) {
 
 // ------------------------------------------------------------------ frame
 let last = performance.now(), acc = 0;
+// Automatic High drops to Low when the frame rate stays under 24 for two 2-second spells in a row. A quality the player
+// picked is left alone, and the drop isn't saved: the next visit measures again (a laptop may be plugged in by then).
+const slow = { on: quality === 'high' && !saved.qualityPick, warm: 3, n: 0, ms: 0, spells: 0 }; // warm: first frames, while shaders compile
+document.addEventListener('visibilitychange', () => { slow.warm = 3; slow.n = slow.ms = slow.spells = 0; }); // a hidden tab isn't a slow one
+function watchSpeed(ms) {
+  if (!slow.on || document.hidden || (slow.warm > 0 && slow.warm--)) return;
+  if (ms > 900) { slow.n = slow.ms = slow.spells = 0; return; } // the browser parks covered windows at one frame a second: not a slow device
+  slow.n++; if ((slow.ms += ms) < 2000) return;
+  slow.spells = slow.n / slow.ms * 1000 < 24 ? slow.spells + 1 : 0; slow.n = slow.ms = 0;
+  if (slow.spells === 2) { slow.on = false; goLow(); }
+}
+function goLow() {
+  quality = 'low'; Object.assign(Q, QUALITY.low); qualLabel();
+  renderer.setPixelRatio(Q.pr); fx.low(Q, innerWidth, innerHeight);
+  camera.far = Q.far; camera.updateProjectionMatrix();
+  traffic.max = Q.traffic; police.max = Q.police; people.max = Q.peds;
+  const tell = () => hud.feed('3D was running slowly, so graphics are now Low. Change it in the pause menu.');
+  if (G.playing) tell(); else $('go').addEventListener('click', tell, { once: true });
+}
 const fwdV = new THREE.Vector3(), camTarget = new THREE.Vector3(), camWant = new THREE.Vector3();
 function frame(now) {
   requestAnimationFrame(frame);
+  watchSpeed(now - last);
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (G.playing && !G.paused && !G.dlg && !G.map) step(dt);
   else if (!G.playing) { G.t += dt; const a = G.t * .05; camera.position.set(player.x + Math.cos(a) * 320, 120, player.z + Math.sin(a) * 320); camera.lookAt(player.x, 40, player.z); }
