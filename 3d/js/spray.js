@@ -26,7 +26,7 @@ export class Spray {
     for (const p of this.list) { p.t += dt / p.life; const k = Math.exp(-dt * 1.7); p.vx *= k; p.vz *= k; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.size += p.grow * dt; p.spin += p.w * dt; }
     if (this.list.some(p => p.t >= 1)) this.list = this.list.filter(p => p.t < 1);
     for (const o of cars) {
-      const d = Math.hypot(o.x - cam.x, o.z - cam.z); if (d > 75) continue;
+      const d = Math.hypot(o.x - cam.x, o.z - cam.z); if (d > 75 || o.alt > 2) continue;
       const c = Math.cos(o.a), s = Math.sin(o.a), sp = Math.hypot(o.vx, o.vz), slip = Math.abs(-o.vx * s + o.vz * c), main = o.type === 'sports', red = o.mesh.userData.brake.visible ? .75 : .32;
       o.puff = (o.puff || 0) + dt * (sp > 7 ? Math.min(1, (sp - 7) / 22) * (main ? 34 : 16) : 0) + dt * Math.max(0, Math.min(1, (slip - 2.2) / 4)) * 42; const smoke = slip > 2.2;
       while (o.puff > 1) { o.puff--; const w = rnd() < .5 ? .78 : -.78, b = -1.5 - rnd() * .9, x = o.x + c * b - s * w, z = o.z + s * b + c * w;

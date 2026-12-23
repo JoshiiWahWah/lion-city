@@ -3,8 +3,8 @@ import '../../js/sounds.js';
 export class Sound extends CitySound {
   constructor() { super(); CitySound.prepare(); }
   // once a frame; near: metres to the closest police car that is after you
-  update(car, near, dt) {
-    this.rain(1); this.siren(near < 260 ? 1 / (1 + (near / 45) ** 2) : 0, dt);
+  update(car, near, dt, indoors) {
+    this.rain(indoors ? .12 : 1); this.siren(near < 260 ? 1 / (1 + (near / 45) ** 2) : 0, dt);
     if (car) this.drive(true, car.rpm || 0, car.throttle, car.speed, car.speed > 3 ? (Math.abs(car.slip || 0) - 1.6) / 6 : 0); else this.drive(false, 0, 0, 0, 0);
   }
   knock(v) { this.hit(v); }

@@ -52,7 +52,7 @@ export class Traffic {
       const p = edgePose(C, ei, s, dir, off), d = Math.hypot(p.x - px, p.z - pz);
       if (d < 160 || d > 460) continue;
       if (this.list.some(o => Math.abs(o.car.x - p.x) < 14 && Math.abs(o.car.z - p.z) < 14)) continue;
-      const car = new Car(police ? 'police' : rand() < .18 ? 'taxi' : rand() < .12 ? 'van' : 'sedan', police ? '#f2f2f2' : rand() < .18 ? '#2a2a7a' : COLORS[Math.floor(rand() * COLORS.length)], this.scene);
+      const car = new Car(police ? 'police' : rand() < .17 ? 'bike' : rand() < .18 ? 'taxi' : rand() < .12 ? 'van' : 'sedan', police ? '#f2f2f2' : rand() < .18 ? '#2a2a7a' : COLORS[Math.floor(rand() * COLORS.length)], this.scene);
       car.place(p.x, p.z, p.a);
       const t = { car, ei, dir, s, pref, off, v: SPEED[e.k] * .6, vmax: SPEED[e.k] * (.85 + rand() * .25), next: null, cx: 0, cz: 0, loose: false, id: this.nextId++, police, gone: false, stopT: 0 };
       this.list.push(t);
@@ -120,7 +120,7 @@ export class Traffic {
     this.list = this.list.filter(t => { if (t.gone) t.car.dispose(this.scene); return !t.gone; });
   }
   loosen(t) { if (!t.loose) { t.loose = true; t.car.steerNow = 0; } }
-  take(car) { const i = this.list.findIndex(t => t.car === car); if (i >= 0) this.list.splice(i, 1); car.kin = false; } // carjacked: no longer traffic
+  take(car) { if (car.mesh.userData.rider) car.mesh.userData.rider.visible = false; const i = this.list.findIndex(t => t.car === car); if (i >= 0) this.list.splice(i, 1); car.kin = false; } // carjacked: no longer traffic
   clear() { for (const t of this.list) t.car.dispose(this.scene); this.list = []; }
 }
 
@@ -167,7 +167,7 @@ export class Police {
           while (c.wi < c.pts.length - 1 && Math.hypot(c.pts[c.wi][0] - car.x, c.pts[c.wi][1] - car.z) < 12) c.wi++;
           [tx, tz] = c.pts[c.wi];
         }
-      } else if (dist > 70) {
+      } else if (dist > 70 && !c.direct) { // direct: inside the air base, where there are no streets
         c.replan -= dt;
         if (c.replan <= 0 || !c.pts) {
           c.replan = 1.5;
@@ -198,7 +198,7 @@ export class Police {
         if (c.stuckT > 1.3) { c.stuckT = 0; c.revT = 1.2; }
       }
       car.hand = false;
-      car.step(dt, C, C.roadAt(car.x, car.z, 1) !== null);
+      car.step(dt, C, c.direct || C.hard(car.x, car.z));
       if (C.inWater(car.x, car.z)) c.sunk = true;
     }
     this.list = this.list.filter(c => {

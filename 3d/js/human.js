@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { lit, NOMIRROR } from './shade.js';
 
-const SHIRT = 0, PANTS = 1, SKIN = 2, HAIR = 3, SHOE = 4, GLOVE = 5, LENS = 6, FRAME = 7; // materials
+const SHIRT = 0, PANTS = 1, SKIN = 2, HAIR = 3, SHOE = 4, GLOVE = 5, LENS = 6, FRAME = 7, WHITE = 8; // materials
 const BODY = 0, LEG = 1, ARM = 3, HEAD = 5; // limbs (+1 for the other side)
 let seed = 31;
 const rnd = () => { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
@@ -45,13 +45,21 @@ class Figure {
   }
 }
 
-// opts: female, seg, sub, gloves, cargo, ruffle, locks (hair strand by strand), long, eyes ('glasses' | 'shades')
+// opts: female, seg, sub, gloves, cargo, ruffle, locks (hair strand by strand), long, eyes ('glasses' | 'shades'),
+// maid (a knee-length dress, apron and headpiece; the trouser colour is then the stockings), gown (a long dress)
 export function bodyGeometry(o = {}) {
   const f = !!o.female, F = new Figure(o.seg || 8, o.sub || 1), w = f ? .88 : 1, sh = f ? .158 : .166, fold = o.sub > 1 ? .020 : 0;
   // top
   F.loft(f ? [[.885, 0, 0, .118, .176], [.96, 0, 0, .110, .162], [1.08, .004, 0, .098, .140], [1.19, .012, 0, .110, .152], [1.27, .020, 0, .120, .163], [1.36, .006, 0, .104, .172], [1.425, -.008, 0, .076, .135], [1.468, -.012, 0, .052, .074]]
     : [[.825, .002, 0, .134, .193], [.90, .001, 0, .128, .184], [.98, 0, 0, .119, .169], [1.07, 0, 0, .113, .159], [1.18, .004, 0, .118, .164], [1.29, .006, 0, .120, .174], [1.37, -.002, 0, .106, .174], [1.42, -.010, 0, .084, .140], [1.455, -.014, 0, .066, .096], [1.485, -.014, 0, .056, .064]], BODY, SHIRT, { sq: .86, fold });
   if (o.ruffle) { F.loft([[.90, 0, 0, .150, .212], [.97, 0, 0, .124, .180], [1.06, 0, 0, .102, .146]], BODY, SHIRT, { fold: .035 }); F.loft([[1.345, .010, 0, .138, .200], [1.385, .004, 0, .118, .186], [1.43, -.008, 0, .080, .138]], BODY, SHIRT, { fold: .035 }); }
+  if (o.maid) {
+    F.loft([[.500, 0, 0, .250, .285], [.530, 0, 0, .245, .280], [.70, 0, 0, .190, .235], [.88, 0, 0, .130, .185], [.99, 0, 0, .118, .164]], BODY, SHIRT, { fold: .045 }); F.loft([[.478, 0, 0, .245, .280], [.505, 0, 0, .256, .291], [.520, 0, 0, .247, .282]], BODY, WHITE, { fold: .05 });
+    F.loft([[.560, .160, 0, .080, .150], [.72, .118, 0, .072, .135], [.90, .078, 0, .058, .115], [.985, .070, 0, .054, .110]], BODY, WHITE); F.loft([[.965, 0, 0, .126, .172], [1.005, 0, 0, .124, .170]], BODY, WHITE); F.loft([[1.0, .070, 0, .054, .086], [1.15, .068, 0, .060, .082], [1.29, .070, 0, .058, .076]], BODY, WHITE);
+    for (const s of [1, -1]) { F.ball(-.150, 1.0, .065 * s, .030, .045, .062, BODY, WHITE); F.ball(-.160, .90, .035 * s, .012, .085, .024, BODY, WHITE); }
+    F.loft([[1.744, .016, 0, .080, .088], [1.768, .022, 0, .078, .084], [1.800, .026, 0, .070, .076]], HEAD, WHITE, { fold: .05 }); F.loft([[1.425, .010, 0, .062, .070], [1.450, .006, 0, .060, .068]], BODY, WHITE);
+  }
+  if (o.gown) F.loft([[.045, 0, 0, .250, .270], [.20, 0, 0, .205, .225], [.50, 0, 0, .150, .180], [.74, 0, 0, .128, .176], [.90, 0, 0, .124, .180], [1.0, 0, 0, .108, .152]], BODY, SHIRT, { fold: .035 });
   // trousers and shoes
   F.loft([[.735, 0, 0, .030, .030], [.775, -.002, 0, .078, .100], [.83, -.004, 0, .098, .150], [.92, -.004, 0, .102, f ? .156 : .150], [1.0, 0, 0, .092, f ? .132 : .138]], BODY, PANTS, { sq: .9 });
   for (const [k, s] of [[0, 1], [1, -1]]) {
@@ -61,7 +69,8 @@ export function bodyGeometry(o = {}) {
     F.loft([[-.098, .046, z, .030, .022], [-.085, .052, z, .050, .038], [-.03, .056, z, .054, .042], [.04, .050, z, .047, .044], [.10, .040, z * 1.03, .038, .049], [.155, .032, z * 1.04, .030, .043], [.185, .026, z * 1.04, .018, .026]], L, SHOE, { axis: 'x', sq: .85 });
     // sleeve, arm, hand
     const x = sh * s, u = w;
-    F.loft([[1.165, 0, x + .042 * s, .064 * u, .058 * u], [1.21, 0, x + .037 * s, .066 * u, .058 * u], [1.30, 0, x + .020 * s, .068 * u, .058 * u], [1.375, -.002, x + .002 * s, .070 * u, .056 * u], [1.425, -.006, x - .030 * s, .056 * u, .042 * u], [1.455, -.010, x - .075 * s, .036, .030]], A, SHIRT, { fold: fold * 1.4 });
+    if (o.maid) { F.ball(-.004, 1.345, x + .006 * s, .074, .078, .066, A, SHIRT); F.loft([[1.262, 0, x + .020 * s, .062, .056], [1.285, 0, x + .018 * s, .064, .058]], A, WHITE); F.loft([[.862, .016, x + .062 * s, .032, .028], [.895, .014, x + .061 * s, .033, .029]], A, WHITE); }
+    else F.loft([[1.165, 0, x + .042 * s, .064 * u, .058 * u], [1.21, 0, x + .037 * s, .066 * u, .058 * u], [1.30, 0, x + .020 * s, .068 * u, .058 * u], [1.375, -.002, x + .002 * s, .070 * u, .056 * u], [1.425, -.006, x - .030 * s, .056 * u, .042 * u], [1.455, -.010, x - .075 * s, .036, .030]], A, SHIRT, { fold: fold * 1.4 });
     F.loft([[.852, .016, x + .062 * s, .025 * u, .021 * u], [.90, .014, x + .061 * s, .029 * u, .024 * u], [1.02, .004, x + .056 * s, .041 * u, .035 * u], [1.12, 0, x + .050 * s, .040 * u, .037 * u], [1.24, 0, x + .036 * s, .046 * u, .043 * u]], A, SKIN);
     F.loft([[.665, .040, x + .058 * s, .008, .008], [.685, .038, x + .060 * s, .026, .014], [.73, .030, x + .062 * s, .038 * u, .020], [.78, .022, x + .063 * s, .041 * u, .021], [.82, .018, x + .063 * s, .035 * u, .021], [.862, .016, x + .062 * s, (o.gloves ? .032 : .024) * u, (o.gloves ? .028 : .020) * u]], A, o.gloves ? GLOVE : SKIN, { sq: .85 });
     if (o.sub > 1) F.loft([[.735, .066, x + .048 * s, .010, .010], [.77, .058, x + .050 * s, .014, .013], [.81, .036, x + .055 * s, .014, .014]], A, o.gloves ? GLOVE : SKIN, { seg: 7, sub: 2 });
@@ -90,6 +99,14 @@ export function bodyGeometry(o = {}) {
 
 // how an arm holds an umbrella, and where that puts the hand (root frame)
 const UP = .55, BENT = 1.75;
+// where a hand is for a shoulder and elbow angle, and how far the arm swings in across the body (side: 1 right, -1 left)
+export function handAt(sh, el, side = 1, across = 0) {
+  const x = Math.sin(sh) * .28 + Math.sin(sh + el) * .35, z = .060, c = Math.cos(across), s = Math.sin(across);
+  return [x * c + z * s - .004, 1.40 - Math.cos(sh) * .28 - Math.cos(sh + el) * .35, side * (.166 + z * c - x * s)];
+}
+// what the arms are doing: whole numbers for iP's last value; the part after the point is how far through a swing (SWING) it is
+export const POSES = { umbrella: 1, pistol: 2, rifle: 3, carry: 4, swing: 5, ride: 6, dance: 7, tray: 8, sit: 9, chute: 10, wave: 11, hold: 12 };
+export const GRIP = { pistol: [1.50, .06, .22], rifle: [.25, 2.0, .42], carry: [.30, 1.0, .25], hold: [.20, .95, 0], swing: q => [2.45 - 1.90 * q, .75 - .63 * q, -.25 + .80 * q] }; // the right arm's shoulder, elbow and across, for the weapon models
 export const HAND = [Math.sin(UP) * .28 + Math.sin(UP + BENT) * .35, 1.40 - Math.cos(UP) * .28 - Math.cos(UP + BENT) * .35, -.226];
 
 const POSE = /* glsl */`
@@ -100,15 +117,28 @@ const POSE = /* glsl */`
     uniform vec4 iA, iB, iC, iD, iP;
   #endif
   void turn(inout vec3 p, inout vec3 n, vec2 at, float a) { float c = cos(a), s = sin(a); mat2 m = mat2(c, s, -s, c); p.xy = m * (p.xy - at) + at; n.xy = m * n.xy; }
-  // iP: stride phase, stride size, run (0 to 1), holding an umbrella
+  // iP: stride phase, stride size, run (0 to 1), and what the arms (and seated legs) are doing: POSES above
   void pose(inout vec3 p, inout vec3 n) {
-    float L = aM.x, ph = iP.x, A = iP.y, run = iP.z, y = p.y; bool second = L == 2. || L == 4.;
+    float L = aM.x, ph = iP.x, A = iP.y, run = iP.z, y = p.y, W = floor(iP.w + .001), q = iP.w - W; bool second = L == 2. || L == 4.;
     if (L == 1. || L == 2.) { float f = second ? ph + 3.14159 : ph, th = A * sin(f) + run * .14, k = max(0., cos(f + .45)), kn = k * k * (A * 1.35 + run * .75) + A * .10 + run * .18;
+      if (W == 6.) { th = 1.12; kn = 1.42; } else if (W == 9.) { th = 1.48; kn = 1.50; } else if (W == 10.) { th = .30; kn = .55; } else if (W == 7.) { th += .16 * max(0., sin(f)); kn += .34 * max(0., sin(f)); }
       turn(p, n, vec2(-.008, .08), -(th - kn) * .55 * smoothstep(.13, .07, y)); turn(p, n, vec2(0., .50), -kn * smoothstep(.58, .42, y)); turn(p, n, vec2(0., .92), th * smoothstep(1.0, .80, y)); }
-    else if (L == 3. || L == 4.) { float f = second ? ph : ph + 3.14159, sw = sin(f), sh = A * .72 * sw - run * .10, el = .20 + A * .30 + A * .35 * max(0., sw) + run * 1.15, u = second ? iP.w : 0.;
-      sh = mix(sh, ${UP.toFixed(3)}, u); el = mix(el, ${BENT.toFixed(3)}, u);
-      turn(p, n, vec2(0., 1.12), el * smoothstep(1.20, 1.04, y)); turn(p, n, vec2(-.004, 1.40), sh * smoothstep(1.47, 1.33, y)); }
-    if (L == 0. || L > 2.5) { turn(p, n, vec2(0., .92), -(run * .17 + A * .03) * smoothstep(.86, 1.16, y)); float t = sin(ph) * A * .16 * smoothstep(.95, 1.35, y) * (L == 5. ? .2 : 1.), c = cos(t), s = sin(t); p.xz = mat2(c, -s, s, c) * p.xz; n.xz = mat2(c, -s, s, c) * n.xz; }
+    else if (L == 3. || L == 4.) { float f = second ? ph : ph + 3.14159, sw = sin(f), sh = A * .72 * sw - run * .10, el = .20 + A * .30 + A * .35 * max(0., sw) + run * 1.15, ac = 0.;
+      if (W == 1.) { if (second) { sh = ${UP.toFixed(3)}; el = ${BENT.toFixed(3)}; } }
+      else if (W == 2.) { if (!second) { sh = ${GRIP.pistol[0].toFixed(3)}; el = ${GRIP.pistol[1].toFixed(3)}; ac = ${GRIP.pistol[2].toFixed(3)}; } }
+      else if (W == 3.) { sh = second ? 1.35 : ${GRIP.rifle[0].toFixed(3)}; el = second ? .15 : ${GRIP.rifle[1].toFixed(3)}; ac = second ? .44 : ${GRIP.rifle[2].toFixed(3)}; }
+      else if (W == 4.) { sh = second ? .62 : ${GRIP.carry[0].toFixed(3)}; el = second ? .62 : ${GRIP.carry[1].toFixed(3)}; ac = second ? .55 : ${GRIP.carry[2].toFixed(3)}; }
+      else if (W == 5.) { if (!second) { sh = mix(2.45, .55, q); el = mix(.75, .12, q); ac = mix(-.25, .55, q); } }
+      else if (W == 6.) { sh = .98; el = .30; ac = .10; }
+      else if (W == 7.) { sh = 1.25 + .75 * sin(ph + (second ? 1.6 : 0.)); el = 1.05 + .45 * sin(ph * .5 + (second ? 0. : 2.)); ac = -.15; }
+      else if (W == 8.) { if (second) { sh = .20; el = 1.38; } }
+      else if (W == 9.) { sh = .55; el = .85; ac = .25; }
+      else if (W == 10.) { sh = 2.75; el = .18; ac = -.10; }
+      else if (W == 12.) { if (!second) { sh = ${GRIP.hold[0].toFixed(3)}; el = ${GRIP.hold[1].toFixed(3)}; } }
+      else if (W == 11.) { if (second) { sh = 2.35 + .12 * sin(ph); el = .55 + .35 * sin(ph); } }
+      turn(p, n, vec2(0., 1.12), el * smoothstep(1.20, 1.04, y)); turn(p, n, vec2(-.004, 1.40), sh * smoothstep(1.47, 1.33, y));
+      if (ac != 0.) { float g = second ? -1. : 1., a = ac * g * smoothstep(1.47, 1.33, y), c = cos(a), s = sin(a); mat2 m = mat2(c, -s, s, c); p.xz = m * (p.xz - vec2(-.004, .166 * g)) + vec2(-.004, .166 * g); n.xz = m * n.xz; } }
+    if (L == 0. || L > 2.5) { turn(p, n, vec2(0., .92), -(run * .17 + A * .03 + (W == 6. ? .30 : 0.)) * smoothstep(.86, 1.16, y)); float t = sin(ph) * A * .16 * smoothstep(.95, 1.35, y) * (L == 5. ? .2 : 1.), c = cos(t), s = sin(t); p.xz = mat2(c, -s, s, c) * p.xz; n.xz = mat2(c, -s, s, c) * n.xz; }
     p.y -= .84 * (1. - cos(A * sin(ph))) - run * .05 * abs(cos(ph));
   }`;
 const LOOK = /* glsl */`{
@@ -130,6 +160,7 @@ const LOOK = /* glsl */`{
     col *= 1. - .35 * smoothstep(1.535, 1.50, r.y) * step(1.4, r.y);
   } else if (m == 3.) { float s = texture2D(uNoise, vec2((r.z * 1.3 + r.x) * 9., r.y * .4)).r; col *= .55 + .9 * s; ro = .74; }
   else if (m == 4.) { ro = .55; col = r.y < .026 ? vec3(.42, .40, .37) : col * (.75 + .5 * texture2D(uNoise, r.xz * 3. + r.y).a); }
+  else if (m == 8.) { ro = .8; col *= .82 + .22 * texture2D(uNoise, vec2(r.z + r.x, r.y) * 1.7).a; }
   else if (m == 5.) { ro = .60; h = texture2D(uNoise, r.zy * 2.).a * .006; }
   else { col = vec3(.012); ro = .25; }
   #ifdef FINE
@@ -142,7 +173,7 @@ export function bodyMaterial({ fine = false, print = false, uniforms = null } = 
   lit(mat, sh => {
     if (uniforms) Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\n${POSE}`)
-      .replace('#include <beginnormal_vertex>', `vec3 posed = position, objectNormal = normal; pose(posed, objectNormal); vR = position; vMat = aM.y; { vec3 c = aM.y == 0. ? iA.rgb : aM.y == 1. ? iB.rgb : aM.y == 2. || aM.y == 6. ? iC.rgb : aM.y == 3. ? iD.rgb : aM.y == 4. ? vec3(iB.a) : vec3(.10); vCol = c * c; }`)
+      .replace('#include <beginnormal_vertex>', `vec3 posed = position, objectNormal = normal; pose(posed, objectNormal); vR = position; vMat = aM.y; { vec3 c = aM.y == 0. ? iA.rgb : aM.y == 1. ? iB.rgb : aM.y == 2. || aM.y == 6. ? iC.rgb : aM.y == 3. ? iD.rgb : aM.y == 4. ? vec3(iB.a) : aM.y == 8. ? vec3(.88) : vec3(.10); vCol = c * c; }`)
       .replace('#include <begin_vertex>', 'vec3 transformed = posed;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vR, vCol; varying float vMat;').replace('#include <emissivemap_fragment>', LOOK);
   }, .5);

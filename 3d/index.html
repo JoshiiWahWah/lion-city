@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Lion City 3D</title>
-<meta name="claude:search" content="Lion City in 3D: central Singapore from Toa Payoh to Marina Bay at true 1:1 scale, built from OpenStreetMap. Play story mode Act 1 as Cheng (Ah Ma, Cousin Wing and the Salakau and Sakongsa gangs) at the real places, run jobs (food delivery, a bag snatch, a gum run, a durian run, ride-hailing and a 3.7 km race round Marina Bay), get out and walk among pedestrians, and shake off police chases. Keyboard or touch controls.">
+<meta name="claude:search" content="Lion City in 3D: central Singapore from Toa Payoh to Marina Bay at true 1:1 scale, plus Clementi and the Paya Lebar air base, built from OpenStreetMap. Play story mode Act 1 as Cheng (Ah Ma, Cousin Wing and the Salakau and Sakongsa gangs) at the real places, run jobs (food delivery, a bag snatch, a gum run, a durian run, ride-hailing and a 3.7 km race round Marina Bay), get out and walk among pedestrians, dogs, cats and birds, ride motorbikes, steal a fighter jet, trade contraband, find a hidden chainsaw, visit siam dius, nightclubs and a maid cafe, and shake off police chases. Keyboard or touch controls.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -45,6 +45,9 @@ h1 span{color:var(--sun)}
 @keyframes pulse{to{color:#fff}}
 #hpbar{height:5px;background:rgba(255,255,255,.12);border-radius:3px;margin-top:6px;overflow:hidden}
 #hp{height:100%;width:100%}
+#sus{position:relative;font-size:12px;font-weight:800;margin-top:6px;padding-bottom:7px;color:var(--sun)}
+#sus i{position:absolute;left:0;bottom:0;height:5px;background:var(--sun);border-radius:3px}
+#sus[hidden]{display:none}
 #loc{top:12px;left:50%;transform:translateX(-50%);text-align:center;max-width:46vw}
 #area{font:20px/1.1 Anton,Impact,sans-serif;letter-spacing:.5px}
 #road{font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -83,8 +86,40 @@ h1 span{color:var(--sun)}
 #touch.foot #tGas,#touch.foot #tBrake,#touch.foot #tDrift{display:none}
 #touch.foot #tDoor{right:24px;bottom:28px;width:78px;height:78px;font-size:14px}
 #touch.foot #steerknob{width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%}
-#hint{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);font:800 16px Figtree,sans-serif;background:rgba(14,8,22,.78);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px 14px;white-space:nowrap}
+#hint{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);pointer-events:auto;color:var(--ink);cursor:pointer;min-height:44px;font:800 16px Figtree,sans-serif;background:rgba(14,8,22,.78);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px 14px;white-space:nowrap}
 #hint[hidden]{display:none}
+#arm{position:absolute;right:12px;bottom:92px;pointer-events:auto;color:var(--ink);cursor:pointer;font:18px/1 Anton,Impact,sans-serif;letter-spacing:.5px;min-height:36px}
+#arm[hidden],#cross[hidden],#scope[hidden],#ach[hidden]{display:none}
+#cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;background:linear-gradient(#fff,#fff) 50% 0/2px 8px,linear-gradient(#fff,#fff) 50% 100%/2px 8px,linear-gradient(#fff,#fff) 0 50%/8px 2px,linear-gradient(#fff,#fff) 100% 50%/8px 2px;background-repeat:no-repeat;filter:drop-shadow(0 0 2px #000)}
+#scope{position:fixed;inset:0;background:linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,.85)) 50% 50%/1.5px 76vmin no-repeat,linear-gradient(rgba(0,0,0,.85),rgba(0,0,0,.85)) 50% 50%/76vmin 1.5px no-repeat,radial-gradient(circle at center,transparent 37.6vmin,#000 38.4vmin)}
+#ach{position:absolute;left:12px;top:182px;display:flex;gap:12px;align-items:center;max-width:min(380px,80vw);background:rgba(14,8,22,.92);border:1px solid var(--sun);border-radius:12px;padding:10px 14px;animation:slide .4s}
+#ach i{font:30px/1 sans-serif;font-style:normal}
+#ach em{display:block;font:800 12px Figtree,sans-serif;font-style:normal;color:var(--sun)}
+#ach b{display:block;font:22px/1.15 Anton,Impact,sans-serif;letter-spacing:.5px}
+#ach small{font-size:13px;opacity:.85}
+@keyframes slide{from{transform:translateX(-110%)}}
+#panel{position:fixed;inset:0;z-index:6;display:flex;overflow-y:auto;touch-action:pan-y;padding:14px;background:rgba(10,6,16,.45)}
+#panel[hidden]{display:none}
+.pcard{width:min(560px,96vw);margin:auto;background:rgba(14,8,22,.95);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:16px 18px}
+.pcard h2{font:30px/1 Anton,Impact,sans-serif;letter-spacing:.5px;margin:0;color:var(--sun)}
+#panelS{margin:6px 0 10px;font-size:14px;opacity:.9}
+.prow{display:flex;gap:8px;align-items:center;border-top:1px solid rgba(255,255,255,.1);padding:7px 0}
+.prow div{flex:1}
+.prow small{display:block;font-size:13px;opacity:.75}
+.prow .ghost{padding:8px 12px;font-size:14px;white-space:nowrap}
+.ghost:disabled{opacity:.35;cursor:default}
+#panelF{font-size:13px;opacity:.7;margin:10px 0}
+#panelX{padding:8px 26px;font-size:20px;display:block;margin:0 0 0 auto}
+#achs{font-size:14px;opacity:.85;margin:0}
+#lookzone{position:absolute;right:0;top:0;width:52%;height:100%;touch-action:none;pointer-events:none}
+#touch.foot #lookzone{pointer-events:auto}
+#tFire{right:24px;bottom:122px;width:84px;height:84px;background:var(--red);color:#fff}
+#tAim{right:118px;bottom:34px;width:64px;height:64px}
+#touch:not(.foot) #tFire,#touch:not(.foot) #tAim{display:none}
+#touch.jet #tFire{display:block;right:116px;bottom:122px;width:64px;height:64px}
+#touch.jet #tDoor{right:200px;bottom:40px}
+#touch.jet #tDrift{font-size:0}#touch.jet #tDrift::after{content:'CLIMB';font-size:12px}
+@media (pointer:coarse){#arm{right:120px;bottom:130px;min-height:44px}#ach{top:auto;bottom:76px;left:50%;transform:translateX(-50%);animation:none;width:max-content}}
 .say{position:absolute;transform:translate(-50%,-100%);background:rgba(255,244,234,.94);color:#120c1c;font:800 14px Figtree,sans-serif;padding:4px 9px;border-radius:10px;white-space:nowrap}
 .say[hidden]{display:none}
 #info{position:absolute;left:50%;top:118px;transform:translateX(-50%);width:min(600px,56vw);display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
@@ -117,24 +152,32 @@ h1 span{color:var(--sun)}
 <canvas id="c" aria-label="Lion City 3D game view"></canvas>
 <div id="fade"></div>
 <div id="hud" hidden>
-  <div class="panel" id="tl"><div id="cash">$0</div><div id="stars" aria-label="police heat">☆☆☆☆☆</div><div id="hpbar"><div id="hp"></div></div></div>
+  <div class="panel" id="tl"><div id="cash">$0</div><div id="stars" aria-label="police heat">☆☆☆☆☆</div><div id="hpbar"><div id="hp"></div></div><div id="sus" hidden>Suspicion<i></i></div></div>
   <div class="panel" id="loc"><div id="area"></div><div id="road"></div></div>
   <canvas id="mini" width="180" height="180" aria-label="minimap"></canvas>
   <div class="panel" id="spdp"><span id="spd">0</span><small>km/h</small></div>
   <div id="race" hidden></div>
   <div id="banner" hidden></div>
-  <div id="hint" hidden></div>
+  <button id="hint" hidden></button>
+  <button class="panel" id="arm" aria-label="weapon: press to change" hidden></button>
+  <div id="cross" hidden></div>
+  <div id="scope" hidden></div>
+  <div id="ach" role="status" hidden><i>🏆</i><div><em>Achievement</em><b></b><small></small></div></div>
   <div id="info"><div id="obj"></div><div id="feed" aria-live="polite"></div></div>
 </div>
 <div id="dlg" hidden><div class="dcard" role="dialog" aria-labelledby="dlgN"><img id="dlgI" alt="" width="96" height="96"><div><b id="dlgN"></b><p id="dlgT"></p></div><button class="btn" id="dlgB">Next</button></div></div>
+<div id="panel" hidden><div class="pcard" role="dialog" aria-labelledby="panelT"><h2 id="panelT"></h2><p id="panelS"></p><div id="panelL"></div><p id="panelF"></p><button class="btn" id="panelX">Close</button></div></div>
 <div id="map" hidden><canvas id="bigmap" aria-label="map of the city"></canvas><div class="maptip"></div></div>
 <div id="touch" hidden>
+  <div id="lookzone"></div>
   <div id="steerzone"></div><div id="steerknob"><i></i></div>
   <button class="tb" id="tGas" aria-label="accelerate">GAS</button>
   <button class="tb" id="tBrake" aria-label="brake or reverse">BRAKE</button>
   <button class="tb" id="tDrift" aria-label="handbrake">DRIFT</button>
   <button class="tb" id="tPause" aria-label="pause">II</button>
   <button class="tb" id="tCam" aria-label="change camera">CAM</button>
+  <button class="tb" id="tFire" aria-label="fire or hit">FIRE</button>
+  <button class="tb" id="tAim" aria-label="aim">AIM</button>
   <button class="tb" id="tDoor" aria-label="get out of or into a car">GET OUT</button>
 </div>
 <div class="over" id="load">
@@ -146,7 +189,7 @@ h1 span{color:var(--sun)}
   <div class="card">
     <h1>LION CITY <span>3D</span></h1>
     <div class="sub">Toa Payoh to Marina Bay · real streets at 1:1 scale</div>
-    <p class="lede">About 7.5 × 8.4 km of central Singapore, from Toa Payoh down to Marina Bay, built from OpenStreetMap, at blue hour in the rain. Play story mode Act 1 at the real places: Ah Ma's block in Toa Payoh, Cousin Wing's salons on Geylang Road and Orchard Road, Bugis MRT and Marina Bay. Or run jobs, race the bay, walk among the crowds and shake off the police. Your progress saves in this browser.</p>
+    <p class="lede">About 7.5 × 8.4 km of central Singapore, from Toa Payoh down to Marina Bay, built from OpenStreetMap, at blue hour in the rain. Play story mode Act 1 at the real places: Ah Ma's block in Toa Payoh, Cousin Wing's salons on Geylang Road and Orchard Road, Bugis MRT and Marina Bay. Or run jobs, race the bay, trade contraband, ride a motorbike, steal a jet from the Paya Lebar air base, look for something hidden in Clementi, and shake off the police. Letters on the map (Tab) show where everything is. Your progress saves in this browser.</p>
     <button class="btn" id="go">DRIVE</button>
     <div class="keys">
       <div><b>W / ↑</b> accelerate</div>
@@ -163,8 +206,12 @@ h1 span{color:var(--sun)}
       <div><b>Tab</b> map</div>
       <div><b>L</b> LiftLah, own car</div>
       <div><b>Enter</b> next line</div>
+      <div><b>T</b> talk, buy, go in</div>
+      <div><b>X / click</b> attack, fire</div>
+      <div><b>Z / right-click</b> aim</div>
+      <div><b>Q E, 1–9</b> change weapon</div>
     </div>
-    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. Tap the <b>minimap</b> for the full map; <b>LiftLah</b> is in the pause menu. Turn your phone sideways for the best view.</div>
+    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. Tap the <b>minimap</b> for the full map; <b>LiftLah</b> is in the pause menu. On foot, <b>FIRE</b> and <b>AIM</b> use your weapon and dragging on the right looks around. In a jet, the left thumb steers: pull down to climb, push up to dive. Turn your phone sideways for the best view.</div>
     <div class="links"><a class="ghost" href="../index.html">← Play the full 2D game</a></div>
     <div class="note">Graphics quality is set for this device; switch it in the pause menu. Story progress, best time and cash save in this browser only.</div>
   </div>
@@ -178,6 +225,7 @@ h1 span{color:var(--sun)}
       <button class="ghost" id="gigBtn"></button>
       <button class="ghost" id="qual"></button>
       <button class="ghost" id="snd"></button>
+      <p id="achs"></p>
       <a class="ghost" href="../index.html">Switch to the 2D game</a>
     </div>
   </div>

@@ -184,6 +184,7 @@ export class LampMap {
       fragmentShader: 'varying vec2 vQ; varying vec3 vT; void main() { float r2 = dot(vQ, vQ) / 52.; float k = 1. / ((1. + r2) * sqrt(1. + r2)); k *= smoothstep(26., 14., length(vQ)); gl_FragColor = vec4(vT * k, 1.); }' }));
     m.frustumCulled = false; this.scene = new THREE.Scene(); this.scene.add(m); this.cam = new THREE.Camera();
   }
+  add(l) { const k = this.key(l[0], l[1]); (this.grid.get(k) || this.grid.set(k, []).get(k)).push(l); this.x = 1e9; } // one more lamp, after the start
   key(x, z) { return Math.floor(x / this.cell) * 100003 + Math.floor(z / this.cell); }
   update(renderer, x, z) {
     if (Math.hypot(x - this.x, z - this.z) < 35) return;

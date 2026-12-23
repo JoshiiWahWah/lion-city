@@ -43,10 +43,28 @@ function polyIndex(list, cell) { // polygons with bounding boxes, bucketed on a 
 }
 const toPoly = o => ({ rings: [pts2(o.p), ...(o.h || []).map(pts2)] });
 
+// the main map plus its add-on (outskirts.json: Clementi and the air base), which numbers its corners and names after the map's
+export function joinMaps(d, o) {
+  if (d.nodes.length !== o.after[0] || d.names.length !== o.after[1] || d.edges.length !== o.after[2]) throw new Error('outskirts.json was made for another lion-city.json');
+  for (const i in o.cut) Object.assign(d.edges[i], o.cut[i]); // streets that gain a junction where new ones join
+  for (const k of ['nodes', 'names', 'edges', 'buildings', 'paths', 'water', 'green', 'plaza', 'deck']) d[k] = d[k].concat(o[k]);
+  return Object.assign(d, { bounds: o.bounds, zones: o.zones, air: o.air });
+}
+
 // ------------------------------------------------------------------ lookups
 export function loadCity(data) {
   const [bx0, bz0, bx1, bz1] = data.bounds.map(v => v / 10);
   const C = { data, bounds: { x0: bx0, z0: bz0, x1: bx1, z1: bz1 }, names: data.names };
+  // the parts of the map you can go to (left, top, right, bottom); past their edges there is nothing but bare ground
+  C.zones = (data.zones || [data.bounds]).map(z => z.map(v => v / 10)); C.rooms = []; // rooms: the clubs' insides, off the map (venues.js)
+  C.air = data.air && { fence: pts2(data.air.fence), runway: pts2(data.air.runway) };
+  const within = (z, x, y, m) => x > z[0] + m && x < z[2] - m && y > z[1] + m && y < z[3] - m;
+  C.inPlay = (x, z, m = 5) => C.zones.some(q => within(q, x, z, m)) || C.rooms.some(q => within(q, x, z, 0));
+  C.hold = o => { // the edge of the map is a wall: back inside the nearest part, with a bounce
+    if (C.inPlay(o.x, o.z)) return;
+    let best = null; for (const q of C.zones) { const x = Math.max(q[0] + 5.01, Math.min(q[2] - 5.01, o.x)), z = Math.max(q[1] + 5.01, Math.min(q[3] - 5.01, o.z)), d = Math.hypot(x - o.x, z - o.z); if (!best || d < best.d) best = { x, z, d }; }
+    if (best.x !== o.x) o.vx *= -.3; if (best.z !== o.z) o.vz *= -.3; o.x = best.x; o.z = best.z;
+  };
   const [lat0, lon0] = data.origin, [kx, kz] = data.k;
   C.toXZ = (lat, lon) => [(lon - lon0) * kx, -(lat - lat0) * kz];
   C.nodes = data.nodes.map(([x, z]) => [x / 10, z / 10]);
@@ -86,6 +104,24 @@ export function loadCity(data) {
       for (let iz = Math.floor((Math.min(az, bz) - 3) / CELL); iz <= Math.floor((Math.max(az, bz) + 3) / CELL); iz++) {
         const k = key(ix, iz); (C.wallGrid.get(k) || C.wallGrid.set(k, []).get(k)).push([ax, az, bx, bz]);
       }
+  };
+  C.addWall = addWall;
+  C.ray = (x, z, dx, dz, max) => { // metres to the first wall along (dx, dz), a unit direction, or max
+    let best = max; const seen = new Set();
+    for (let s = 0; s <= best + 8; s += 8) for (const w of C.wallGrid.get(key(Math.floor((x + dx * s) / CELL), Math.floor((z + dz * s) / CELL))) || []) {
+      if (seen.has(w)) continue; seen.add(w);
+      const ex = w[2] - w[0], ez = w[3] - w[1], den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue;
+      const qx = w[0] - x, qz = w[1] - z, t = (qx * ez - qz * ex) / den, u = (qx * dz - qz * dx) / den;
+      if (t > .05 && t < best && u >= 0 && u <= 1) best = t;
+    }
+    return best;
+  };
+  let tops = null; // the highest roof over a point (0 in the open), for things that fly; indexed the first time it's asked for
+  C.topAt = (x, z) => {
+    if (!tops) { tops = new Map(); C.buildings.forEach(b => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const [px, pz] of b.rings[0]) { x0 = Math.min(x0, px); z0 = Math.min(z0, pz); x1 = Math.max(x1, px); z1 = Math.max(z1, pz); }
+      for (let ix = Math.floor(x0 / 50); ix <= Math.floor(x1 / 50); ix++) for (let iz = Math.floor(z0 / 50); iz <= Math.floor(z1 / 50); iz++) { const k = key(ix, iz); (tops.get(k) || tops.set(k, []).get(k)).push(b); } }); }
+    let h = 0; for (const b of tops.get(key(Math.floor(x / 50), Math.floor(z / 50))) || []) if (b.h > h && inPoly(x, z, b)) h = b.h;
+    return h;
   };
   for (const b of C.buildings) {
     if (b.mh > 2.5) continue;
@@ -238,7 +274,7 @@ class Buf { // growable Float32Array
 }
 const Z2 = [0, 0];
 function dropArray() { this.array = null; } // once on the GPU the CPU copy is dead weight (main.js reloads if the GPU context is lost)
-class Builder { // flat triangles: positions, plus road coordinates or colours when a mesh needs them
+export class Builder { // flat triangles: positions, plus road coordinates or colours when a mesh needs them
   constructor() { this.p = new Buf(); this.u = new Buf(); this.c = new Buf(); }
   tri(a, b, c, ua, ub, uc, col) {
     this.p.put(a); this.p.put(b); this.p.put(c);
@@ -267,7 +303,7 @@ function lapped(pts) { // 12 cm longer at both ends, so no hairline of ground sh
   const past = (p, q) => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * .12, p[1] + (p[1] - q[1]) / l * .12]; }, n = pts.length;
   return n < 2 ? pts : [past(pts[0], pts[1]), ...pts.slice(1, -1), past(pts[n - 1], pts[n - 2])];
 }
-function ribbon(B, pts, hw, y, uScale, col) { // flat strip along a polyline, mitred joins
+export function ribbon(B, pts, hw, y, uScale, col) { // flat strip along a polyline, mitred joins
   if (pts.length < 2) return;
   const L = [], R = [], U = [0];
   for (let i = 0; i < pts.length; i++) {
@@ -283,7 +319,7 @@ function ribbon(B, pts, hw, y, uScale, col) { // flat strip along a polyline, mi
 function offsetLine(pts, off) { // polyline shifted to the left by off metres
   return pts.map((p, i) => { const [nx, nz, m] = joinNormal(pts, i); return [p[0] + nx * off * m, p[1] + nz * off * m]; });
 }
-function dashes(B, pts, hw, y, dash, gap, trim0, trim1, col) { // dashed (gap > 0) or solid line along a polyline
+export function dashes(B, pts, hw, y, dash, gap, trim0, trim1, col) { // dashed (gap > 0) or solid line along a polyline
   let total = 0; const cum = [0];
   for (let i = 1; i < pts.length; i++) { total += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); cum.push(total); }
   const at = s => { let i = 1; while (i < pts.length - 1 && cum[i] < s) i++; const t = (s - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1); return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t]; };
@@ -394,7 +430,7 @@ export function buildCityMeshes(C, scene, q) {
     for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], l = Math.hypot(bx - ax, bz - az); if (l < .3) continue;
       const nx = (bz - az) / l, nz = -(bx - ax) / l, n = Math.max(1, Math.round(l / 5)), mx = (ax + bx) / 2, mz = (az + bz) / 2, s = inPoly(mx + nx * 1.5, mz + nz * 1.5, w) ? -1 : 1;
       for (let j = 0; j < n; j++, u += l / n) { const px = t => ax + (bx - ax) * t + nx * s * .5, pz = t => az + (bz - az) * t + nz * s * .5, x = px((j + .5) / n), z = pz((j + .5) / n);
-        if (x < x0 + 15 || x > x1 - 15 || z < z0 + 15 || z > z1 - 15 || !strolled(x, z) || C.roadAt(x, z, .8) || C.inBuilding(x, z) || C.inWater(x + nx * s * 2, z + nz * s * 2)) continue;
+        if (!C.inPlay(x, z, 15) || !strolled(x, z) || C.roadAt(x, z, .8) || C.inBuilding(x, z) || C.inWater(x + nx * s * 2, z + nz * s * 2)) continue;
         rail(px(j / n), pz(j / n), px((j + 1) / n), pz((j + 1) / n), u, -1, 1.12); if (u > next) { next = u + 11; bollards.push([x + nx * s * .4, z + nz * s * .4]); } } } }
   if (!PP.empty) root.add(new THREE.Mesh(PP.geometry(), railMat));
 
@@ -434,9 +470,10 @@ export function buildCityMeshes(C, scene, q) {
 
   // rain trees: in parks and along the big roads. q.trees is per 13.4 km² (the Marina Bay slice it was tuned on); every park
   // and road gets its share, thinned evenly rather than filling the first ones listed
-  const perArea = q.trees * Math.max(1, W * H / 13.4e6), parkT = [], roadT = [];
+  const perArea = q.trees * Math.max(1, C.zones.reduce((s, r) => s + (r[2] - r[0]) * (r[3] - r[1]), 0) / 13.4e6), parkT = [], roadT = [], firefly = C.inGreen(...C.toXZ(1.3205, 103.7648)); // Firefly Park keeps all its trees: one of them hides something
   for (const g of C.green) {
     const [bx0, bz0, bx1, bz1] = g.bb, n = Math.min(60, Math.floor((bx1 - bx0) * (bz1 - bz0) / 500));
+    if (g === firefly) { C.fireflyTrees = []; for (let i = 0; i < 400 && C.fireflyTrees.length < 26; i++) { const x = bx0 + rand() * (bx1 - bx0), z = bz0 + rand() * (bz1 - bz0); if (inPoly(x, z, g) && !C.inBuilding(x, z) && !C.roadAt(x, z, 3) && !C.fireflyTrees.some(t => Math.hypot(t[0] - x, t[1] - z) < 9)) C.fireflyTrees.push([x, z]); } continue; }
     for (let i = 0; i < n * 3; i++) {
       const x = bx0 + rand() * (bx1 - bx0), z = bz0 + rand() * (bz1 - bz0);
       if (inPoly(x, z, g) && !C.inBuilding(x, z) && !C.roadAt(x, z, 2)) parkT.push([x, z]);
@@ -450,7 +487,7 @@ export function buildCityMeshes(C, scene, q) {
     }
   });
   const thin = (list, n) => list.length <= n ? list : list.filter(() => rand() < n / list.length);
-  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * 3)];
+  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * 3), ...(C.fireflyTrees || [])];
   const swapTrees = plantTrees(root, trees, byChunk, q.samples > 0), updateTrees = cam => { swapTrees(cam); for (const [m, x, z, far] of limited) m.visible = Math.hypot(cam.x - x, cam.z - z) < far; };
 
   return { root, lights: lights.concat(blocks.spill), updateTrees, beaconMat: blocks.beaconMat, counts: { buildings: C.buildings.length, chunks: blocks.chunks, signs: blocks.signs, lamps: lamps.length, trees: trees.length, bollards: bollards.length, beacons: blocks.beacons } };

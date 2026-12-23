@@ -1,11 +1,11 @@
 """Turn an Overpass JSON extract of OpenStreetMap into Lion City 3D map data (true 1:1 scale, metres).
 
-usage: python -E -P tools/osm_to_city.py <overpass.json> <out.json> <south> <west> <north> <east>
+usage: python -E -P tools/osm_to_city.py <overpass.json> <out.json> <south> <west> <north> <east> [more boxes] [--origin LAT LON]
 needs: shapely (pip install --user shapely)
 
 The query that produced the Marina Bay + CBD extract is tools/overpass-marina-cbd.txt.
 Output is derived from OpenStreetMap, so it is under the ODbL (see 3d/data/LICENSE.md).
-Coordinates: x east, z south, in decimetres (integers), relative to the middle of the box.
+Coordinates: x east, z south, in decimetres (integers), relative to the middle of the box, or to --origin.
 """
 import json, math, re, sys
 from shapely.geometry import LineString, Polygon, box, MultiPolygon
@@ -13,14 +13,20 @@ from shapely.ops import polygonize, unary_union, linemerge
 from shapely.strtree import STRtree
 from shapely.validation import make_valid
 
-src, out, S, W, N, E = sys.argv[1], sys.argv[2], *map(float, sys.argv[3:7])
-LAT0, LON0 = (S + N) / 2, (W + E) / 2
+args = sys.argv[1:]
+ORIGIN = None
+if '--origin' in args:
+    i = args.index('--origin'); ORIGIN = float(args[i + 1]), float(args[i + 2]); del args[i:i + 3]
+src, out, v = args[0], args[1], [float(a) for a in args[2:]]
+BOXES = [v[i:i + 4] for i in range(0, len(v), 4)]  # south, west, north, east of each part
+S, W, N, E = min(b[0] for b in BOXES), min(b[1] for b in BOXES), max(b[2] for b in BOXES), max(b[3] for b in BOXES)
+LAT0, LON0 = ORIGIN or ((S + N) / 2, (W + E) / 2)
 KX, KZ = math.cos(math.radians(LAT0)) * 111320.0, 110574.0
 el = json.load(open(src, encoding='utf-8'))['elements']
 nodes = {e['id']: (e['lon'], e['lat']) for e in el if e['type'] == 'node'}
 ways = {e['id']: e for e in el if e['type'] == 'way'}
 rels = [e for e in el if e['type'] == 'relation']
-BBOX_LL = box(W, S, E, N)
+BBOX_LL = unary_union([box(w, s, e, n) for s, w, n, e in BOXES])
 
 
 def xz(lon, lat):
@@ -191,7 +197,7 @@ for d in dways:
     for i, n in enumerate(d['n']): use[n] = use.get(n, 0) + (2 if i in (0, len(d['n']) - 1) else 1)
 junction = {n for n, c in use.items() if c >= 2}
 gidx, gnodes, edges, names = {}, [], [], {}
-inside = lambda lon, lat: W <= lon <= E and S <= lat <= N
+inside = lambda lon, lat: any(w <= lon <= e and s <= lat <= n for s, w, n, e in BOXES)
 
 
 def gnode(n):
@@ -234,7 +240,7 @@ sea = []
 if coast:
     merged = linemerge(unary_union(coast))
     lines = list(getattr(merged, 'geoms', [merged]))
-    faces = list(polygonize(unary_union(lines + [BBOX_LL.exterior])))
+    faces = list(polygonize(unary_union(lines + [BBOX_LL.boundary])))
     segs = [(l.coords[i], l.coords[i + 1]) for l in lines for i in range(len(l.coords) - 1)]
     for f in faces:
         if not BBOX_LL.buffer(1e-9).contains(f): continue

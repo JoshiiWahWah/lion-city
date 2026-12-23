@@ -194,7 +194,7 @@ class Beams {
       const g = new THREE.Group(); g.add(beam, tag); this.scene.add(g); this.pool.push({ g, beam, tag });
     }
     this.pool.forEach((b, i) => {
-      const m = marks[i]; b.g.visible = !!m; if (!m) return;
+      const m = marks[i]; b.g.visible = !!m; if (!m) return; b.beam.visible = !m.quiet;
       const d = Math.hypot(m.x - from.x, m.z - from.z);
       b.g.position.set(m.x, 0, m.z); b.beam.material.color.set(m.c).multiplyScalar(1.4); b.beam.material.opacity = .16 * Math.min(1, Math.max(0, (d - 12) / 40));
       b.tag.visible = d > 6; b.tag.position.y = Math.min(5, 2 + d / 20);
@@ -231,7 +231,7 @@ export class Missions {
     C.edges.forEach((e, ei) => {
       if (e.name !== 'East Coast Parkway' || !e.o) return;
       const [ax] = e.pts[0], [bx] = e.pts[e.pts.length - 1]; if (bx <= ax) return; // eastbound carriageway
-      for (const [x, z] of e.pts) if (x < C.bounds.x1 - 220 && (!best || x > best.x)) best = { x, z, node: e.b }; // node: where the mark's route ends
+      for (const [x, z] of e.pts) if (x < C.zones[0][2] - 220 && (!best || x > best.x)) best = { x, z, node: e.b }; // node: where the mark's route ends
     });
     P.ecp = best;
     return P;
@@ -280,7 +280,7 @@ export class Missions {
     return out;
   }
   marks() {
-    if (!this.cur) return this.available().map(m => ({ x: m.foot ? this.P.orchardFoot.x : m.p.x, z: m.foot ? this.P.orchardFoot.z : m.p.z, l: m.l, c: m.c }));
+    if (!this.cur) return this.available().map(m => ({ x: m.foot ? this.P.orchardFoot.x : m.p.x, z: m.foot ? this.P.orchardFoot.z : m.p.z, l: m.l, c: m.c, n: m.id === 'story' ? `Story: ${m.name}` : m.name }));
     const id = this.cur.id, c = this.cur.c;
     let out = [];
     if (id === 'story') out = CH[this.G.story].marks.call(this);
@@ -300,7 +300,7 @@ export class Missions {
     }
     const id = this.cur.id, t = fmt(this.timer);
     if (id === 'story') return CH[this.G.story].obj.call(this);
-    if (id === 'makan') return `Deliver the ${this.info} to the marked door · ${t}`;
+    if (id === 'makan') { const T = this.G.trade, h = T && T.sum(T.hid); return `Deliver the ${this.info}${h ? ` (${T.list(T.hid)} inside)` : ''} to the marked door · ${t}`; }
     if (id === 'job') return this.step === 1 ? 'Lose the police: get far away from them, and stay away.' : 'Take the bag home to Ah Ma\'s block in Toa Payoh (H on the map).';
     if (id === 'durian') return `Deliver the durians to the Marina Bay condo party · bruised ${this.bumps}/3 · ${t}`;
     if (id === 'gum') return this.bust ? 'They found the gum! Shake off the police, or deliver it anyway.' : 'Deliver the bubble gum to the buyer in Geylang. Stay out of trouble.';
@@ -318,7 +318,7 @@ export class Missions {
       if (!this.gangs.list.some(o => o.car === car)) { this.squad = this.squad.filter(c => c !== car); this.feed(`A ${GANGS[car.gang].name} car is out of the fight · ${this.need - this.squad.length}/${this.need}`); }
       else if (car.grit < 55) this.bail(car);
     }
-    this.beams.set(this.api.raceOn() ? [] : this.marks(), f);
+    this.beams.set(this.api.raceOn() ? [] : this.marks().concat(G.places.filter(p => p.l && Math.hypot(p.x - f.x, p.z - f.z) < 150)), f);
     if (this.dlgOpen || G.busy) return;
     if (!this.cur) {
       if (this.api.raceOn()) return;
@@ -333,7 +333,7 @@ export class Missions {
     if (id === 'story') return CH[G.story].tick.call(this, dt);
     if (TIMED.has(id) && (this.timer -= dt) <= 0) return this.fail({ makan: 'The food went cold.', durian: 'The durians went off in the heat.' }[id]);
     if (id === 'durian' && G.foot) return this.fail('You left the durians to roast.');
-    if (id === 'makan' && near(12)) this.done(Math.round(50 + this.dist / 20 + this.timer * 2));
+    if (id === 'makan' && near(12)) { const extra = G.trade ? G.trade.delivered() : 0; this.done(Math.round(50 + this.dist / 20 + this.timer * 2) + extra, extra ? `$${extra} of it for what was under the food` : ''); }
     else if (id === 'job') {
       if (this.step === 1 && G.heat === 0) { this.step = 2; this.feed('Clean. Take the bag home.'); }
       if (this.step === 2 && this.near(this.P.home, 15)) this.done(G.done.job ? 600 : 1500);
@@ -375,7 +375,7 @@ export class Missions {
     if (m.id === 'makan') {
       this.dest = this.kerb(from, 900, 2200); this.info = pick(DISHES);
       this.dist = Math.hypot(this.dest.x - from.x, this.dest.z - from.z); this.timer = this.dist / 9 + 30;
-      this.feed(`Order up: ${this.info}. Deliver it hot.`);
+      this.feed(`Order up: ${this.info}. Deliver it hot.`); if (G.trade) G.trade.offer(this.info);
     } else if (m.id === 'job') {
       this.api.addHeat(2, 'The Orchard job: the alarm is ringing!'); this.feed('Bag grabbed. Alarm is ringing!');
     } else if (m.id === 'durian') {
@@ -409,6 +409,7 @@ export class Missions {
   fail(why, quiet) { // quiet: the game is already showing its own banner (an arrest, a wreck)
     if (!this.cur) return;
     if (this.cur.id === 'gig') return this.shift(why);
+    if (this.G.trade) this.G.trade.back();
     this.clear();
     if (quiet) this.feed(`Job failed: ${why}`); else this.hud.banner('JOB FAILED', why, 3.5, 'bad');
     this.cur = null; this.dest = null;

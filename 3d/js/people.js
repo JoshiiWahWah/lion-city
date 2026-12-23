@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { segDist, wallContacts, rand } from './city.js';
 import { paint, merge } from './car.js';
 import { lit } from './shade.js';
+import { helmet, SEAT } from './bike.js';
 import { bodyGeometry, bodyMaterial, footShadow, code, HAND } from './human.js';
 
-const CELL = 25, VC = 3, EXTRAS = 12, key = (ix, iz) => ix * 100003 + iz;
+const CELL = 25, VC = 3, EXTRAS = 60, FEW = 16, /* maids and stage singers at a time */ key = (ix, iz) => ix * 100003 + iz;
 const SAYS = ['Walao!', 'Aiyo!', 'Oi!', 'Siao ah?!', 'Wah lau eh!', 'Eh, watch it!', 'Alamak!'];
 const SKIN = ['#f1c8a5', '#e8b48f', '#d9a07a', '#c68a62', '#a8714c', '#8a5a3c', '#6e4630'];
 const HAIR = ['#141012', '#141012', '#1c1612', '#2a1e16', '#3b2a1e', '#6a4a2e', '#b8b4b0'];
@@ -94,7 +95,7 @@ export function groundY(C, net, x, z) {
 }
 
 // a car's footprint in its own frame: half length and half width
-const HL = 2.35, HW = .97;
+const HL = 2.35, HW = .97, sizeOf = c => c.spec.box || [HL, HW]; // motorbikes and the jet have their own (box)
 function carLocal(car, x, z) { const dx = x - car.x, dz = z - car.z, c = Math.cos(car.a), s = Math.sin(car.a); return [dx * c + dz * s, -dx * s + dz * c]; }
 
 // ------------------------------------------------------------------ pedestrians
@@ -104,12 +105,12 @@ export class People {
     Object.assign(this, { C, scene, max, camera, net: pathNet(C), list: [], extras: [], cand: [], candT: 0, says: [] });
     const cap = max + EXTRAS, mat = bodyMaterial();
     const im = (geo, m, n) => { const o = new THREE.InstancedMesh(geo, m, n); o.frustumCulled = false; o.count = 0; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(o); return o; };
-    const crowd = female => { // colours (top, trousers + shoe shade, skin, hair) and stride, per person
-      const geo = bodyGeometry({ female, long: female }), at = (k, size, A) => { const b = new THREE.InstancedBufferAttribute(new A(cap * size), size, A === Uint8Array); b.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, b); return b; };
-      const o = im(geo, mat, cap); o.userData = { iA: at('iA', 4, Uint8Array), iB: at('iB', 4, Uint8Array), iC: at('iC', 4, Uint8Array), iD: at('iD', 4, Uint8Array), iP: at('iP', 4, Float32Array) }; return o; };
+    const crowd = (o, cap) => { // colours (top, trousers + shoe shade, skin, hair) and stride, per person
+      const geo = bodyGeometry(o), at = (k, size, A) => { const b = new THREE.InstancedBufferAttribute(new A(cap * size), size, A === Uint8Array); b.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, b); return b; };
+      const im1 = im(geo, mat, cap); im1.userData = { iA: at('iA', 4, Uint8Array), iB: at('iB', 4, Uint8Array), iC: at('iC', 4, Uint8Array), iD: at('iD', 4, Uint8Array), iP: at('iP', 4, Float32Array) }; return im1; };
     const umb = im(umbGeo(), lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .3, side: THREE.DoubleSide, envMapIntensity: 1.1 }), null, .6), cap);
     umb.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3); umb.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    this.m = { men: crowd(false), women: crowd(true), umb, shade: footShadow(cap) }; this.m.shade.frustumCulled = false; this.m.shade.count = 0; this.m.shade.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.m.shade);
+    this.m = { men: crowd({}, cap), women: crowd({ female: true, long: true }, cap), maids: crowd({ maid: true, seg: 12, sub: 2, locks: 170 }, FEW), gowns: crowd({ female: true, long: true, gown: true, seg: 12, sub: 2 }, FEW), umb, shade: footShadow(cap) }; this.m.shade.frustumCulled = false; this.m.shade.count = 0; this.m.shade.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(this.m.shade);
     this.col = new THREE.Color(); this.look = new THREE.Vector3();
   }
   // footpath segments within 175 m, refreshed now and then (spawning draws from these)
@@ -133,6 +134,15 @@ export class People {
         v: (umb ? 1.05 : 1.2) + rand() * .45, sp: 0, state: 'walk', timer: 0, phase: rand() * 6, fall: 0, wait: 0, vx: 0, vz: 0,
         skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT), pants: pick(PANTS), long: female && rand() < .8, umb: umb ? pick(UMB) : null };
       p.a = Math.atan2(P.pts[p.tv][1] - z, P.pts[p.tv][0] - x);
+      const r = rand(), l = Math.hypot(bx - ax, bz - az) || 1, side = P.w / 2 + .9, ox = x - (bz - az) / l * side, oz = z + (bx - ax) / l * side;
+      if (r < .07 && !P.br && !this.C.inBuilding(ox, oz) && !this.C.roadAt(ox, oz, .6) && !this.C.inWater(ox, oz)) { // two to four friends standing about, talking
+        const n = 2 + Math.floor(rand() * 2.6), a0 = rand() * 6.28;
+        for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283, f2 = rand() < .5; this.list.push({ ...p, x: ox + Math.cos(a) * .55, z: oz + Math.sin(a) * .55, a: a + Math.PI, a0: a + Math.PI, state: 'chat', sp: 0, umb: null, phase: rand() * 6, long: f2 && rand() < .8, skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT), pants: pick(PANTS), timer: rand() * 5, stay: 25 + rand() * 60 }); }
+        return p;
+      }
+      if (r < .15 && P.w > 1.2) Object.assign(p, { v: 2.7 + rand() * .7, umb: null, shirt: pick(['#e8584a', '#3fc7c1', '#f2c230', '#f2f2f0', '#7a4ad0']), pants: '#1c1c22', jog: true }); // out for a run
+      else if (r < .27) Object.assign(p, { v: .7 + rand() * .25, hair: pick(['#cfcac2', '#a8a49e', '#e4e0d8']) }); // an uncle or auntie taking their time
+      else if (r < .36 && !p.umb) p.pose = 12; // looking at a phone
       this.list.push(p);
       return p;
     }
@@ -142,7 +152,14 @@ export class People {
   clear() { this.list = []; }
   say(p, text) { p.say = text; p.sayT = 2.2; }
   // everyone within r metres runs from (x, z)
-  scare(x, z, r) { for (const p of this.list) if (p.state !== 'down' && p.state !== 'up' && Math.hypot(p.x - x, p.z - z) < r) this.flee(p, x, z, 3 + rand() * 2); }
+  scare(x, z, r) { if (this.onScare) this.onScare(x, z, r * .7); for (const p of this.list) if (p.state !== 'down' && p.state !== 'up' && Math.hypot(p.x - x, p.z - z) < r) this.flee(p, x, z, 3 + rand() * 2); }
+  // hurt by a weapon: they run, or go down and stay down (no blood in this game). Returns true when it puts them down
+  hurt(p, dmg, vx, vz) {
+    if (p.state === 'down' && p.out) return false;
+    p.hp = (p.hp ?? 60) - dmg;
+    if (p.hp > 0) { this.flee(p, p.x - vx, p.z - vz, 5); if (rand() < .6) this.say(p, pick(['Ow!', 'Aiyo, pain!', 'Help!', 'Siao ah?!'])); return false; }
+    this.knock(p, vx, vz, 8); p.out = true; p.timer = 25; p.sayT = 0; return true;
+  }
   flee(p, x, z, secs) { p.state = 'flee'; p.timer = secs; const a = Math.atan2(p.z - z, p.x - x) + (rand() - .5) * .8; p.vx = Math.cos(a) * 4.6; p.vz = Math.sin(a) * 4.6; }
   knock(p, vx, vz, impact) {
     p.state = 'down'; p.timer = 2.5 + Math.min(3, impact * .15); p.fall = Math.max(p.fall, .01);
@@ -208,6 +225,9 @@ export class People {
       } else if (p.state === 'flee' || p.state === 'dodge') {
         free = true; mvx = p.vx; mvz = p.vz; p.sp = Math.hypot(mvx, mvz);
         if ((p.timer -= dt) <= 0) { if (p.state === 'dodge') { p.state = 'flee'; p.timer = 1.5 + rand(); } else p.state = 'return'; }
+      } else if (p.state === 'chat') { // they talk with their hands, and move on after a while
+        if ((p.timer -= dt) <= 0) { p.timer = 1.5 + rand() * 4; p.pose = rand() < .3 ? 11 : rand() < .3 ? 12 : 0; } if (p.pose === 11) p.phase += dt * 5;
+        p.sp = 0; p.a += wrap(p.a0 - p.a) * Math.min(1, dt * 4); if ((p.stay -= dt) <= 0) { p.state = 'return'; p.timer = 0; p.pose = 0; }
       } else if (p.state === 'return') { // back to the nearest footpath, then carry on walking
         free = true;
         if ((p.timer -= dt) <= 0) { p.timer = 2; p.back = net.nearest(p.x, p.z, 40); if (!p.back && Math.hypot(p.x - fx, p.z - fz) > 60) p.gone = true; }
@@ -220,7 +240,7 @@ export class People {
       } else if (p.state === 'down') {
         p.fall = Math.min(1, p.fall + dt * 4); free = true;
         mvx = p.vx; mvz = p.vz; const k = Math.exp(-5 * dt); p.vx *= k; p.vz *= k; p.sp = 0;
-        if ((p.timer -= dt) <= 0) p.state = 'up';
+        if ((p.timer -= dt) <= 0) { if (p.out) p.gone = true; else p.state = 'up'; }
       } else if (p.state === 'up') {
         p.fall = Math.max(0, p.fall - dt * 2.2); p.sp = 0;
         if (p.fall === 0) this.flee(p, p.x - Math.cos(p.a), p.z - Math.sin(p.a), 2.5);
@@ -238,10 +258,10 @@ export class People {
       if (p.state === 'down' || p.state === 'up') continue;
       for (const c of cars) {
         if (Math.abs(c.x - p.x) > 22 || Math.abs(c.z - p.z) > 22) continue;
-        const [lx, lz] = carLocal(c, p.x, p.z), sp = c.speed;
-        if (Math.abs(lx) < HL + .28 && Math.abs(lz) < HW + .28) {
+        const [lx, lz] = carLocal(c, p.x, p.z), sp = c.speed, [hl, hw] = sizeOf(c); if (c.alt > 2) continue; // flying over
+        if (Math.abs(lx) < hl + .28 && Math.abs(lz) < hw + .28) {
           if (sp > 2.5) { this.knock(p, c.vx, c.vz, sp); c.vx *= .92; c.vz *= .92; if (c === mine) mineHit = Math.max(mineHit, sp); break; }
-          const s = Math.sign(lz) || 1, push = HW + .3 - Math.abs(lz); p.x += -Math.sin(c.a) * s * push; p.z += Math.cos(c.a) * s * push;
+          const s = Math.sign(lz) || 1, push = hw + .3 - Math.abs(lz); p.x += -Math.sin(c.a) * s * push; p.z += Math.cos(c.a) * s * push;
         } else if (sp > 5 && !c.kin && p.state !== 'dodge' && (lx > 0) === (c.fwd > 0) && Math.abs(lz) < 2.2 && Math.abs(lx) < 4 + sp * .9 && !p.noDodge) {
           if (rand() < .7) { // jump clear, to whichever side is nearer
             const s = Math.sign(lz) || 1; p.state = 'dodge'; p.timer = .55; p.vx = -Math.sin(c.a) * s * 5; p.vz = Math.cos(c.a) * s * 5;
@@ -258,19 +278,20 @@ export class People {
     return mineHit;
   }
   draw() {
-    const { men, women, umb, shade } = this.m, C = this.C, net = this.net, cam = this.camera.position, f = this.camera.getWorldDirection(this.look); let nm = 0, nw = 0, nu = 0, ns = 0;
-    for (const p of this.extras.length ? this.list.concat(this.extras.slice(0, EXTRAS)) : this.list) {
+    const { men, women, maids, gowns, umb, shade } = this.m, C = this.C, net = this.net, cam = this.camera.position, f = this.camera.getWorldDirection(this.look); let nm = 0, nw = 0, nd = 0, ng = 0, nu = 0, ns = 0;
+    for (const p of this.list.concat(this.extras.filter(p => Math.abs(p.x - cam.x) < 260 && Math.abs(p.z - cam.z) < 260).slice(0, EXTRAS))) {
       p.amp = (p.amp || 0) + (strideOf(p.sp) - (p.amp || 0)) * .16;
       if ((p.x - cam.x) * f.x + (p.z - cam.z) * f.z < -4) continue; // behind you
-      const y = p.state === 'walk' || p.state === 'wait' ? (p.cross ? .2 : net.paths[p.pi].br ? .17 : .09) : groundY(C, net, p.x, p.z), size = p.size || (p.size = (p.long ? .92 : .97) + rand() * .07);
-      const R = rootMatrix(p.x, y, p.z, p.a, p.fall, size), o = p.long ? women : men, i = p.long ? nw++ : nm++, u = o.userData, held = p.umb && p.fall < .2;
+      if ((p.maid && nd >= FEW) || (p.gown && ng >= FEW)) continue;
+      const y = p.y ?? (p.state === 'walk' || p.state === 'wait' ? (p.cross ? .2 : net.paths[p.pi].br ? .17 : .09) : groundY(C, net, p.x, p.z)), size = p.size || (p.size = (p.long ? .92 : .97) + rand() * .07);
+      const R = rootMatrix(p.x, y, p.z, p.a, p.fall, size), o = p.maid ? maids : p.gown ? gowns : p.long ? women : men, i = p.maid ? nd++ : p.gown ? ng++ : p.long ? nw++ : nm++, u = o.userData, held = p.umb && p.fall < .2;
       o.setMatrixAt(i, R); code(p.shirt, u.iA.array, i * 4); code(p.pants, u.iB.array, i * 4, p.shoe ?? (p.shoe = 40 + rand() * 170)); code(p.skin, u.iC.array, i * 4); code(p.hair, u.iD.array, i * 4);
-      u.iP.setXYZW(i, p.phase, p.amp, runOf(p.sp), held ? 1 : 0);
+      u.iP.setXYZW(i, p.phase, p.amp, runOf(p.sp), held ? 1 : p.fall < .2 ? p.pose || 0 : 0);
       if (held) { umb.setMatrixAt(nu, mtx.multiplyMatrices(R, local(...HAND, .26))); umb.setColorAt(nu++, this.col.set(p.umb)); }
       shade.setMatrixAt(ns++, rootMatrix(p.x, y, p.z, p.a, 0, 1 + p.fall * .9));
     }
-    men.count = nm; women.count = nw; umb.count = nu; shade.count = ns;
-    for (const o of [men, women]) { o.instanceMatrix.needsUpdate = true; for (const k in o.userData) o.userData[k].needsUpdate = true; }
+    men.count = nm; women.count = nw; maids.count = nd; gowns.count = ng; umb.count = nu; shade.count = ns;
+    for (const o of [men, women, maids, gowns]) { o.instanceMatrix.needsUpdate = true; for (const k in o.userData) o.userData[k].needsUpdate = true; }
     umb.instanceMatrix.needsUpdate = umb.instanceColor.needsUpdate = shade.instanceMatrix.needsUpdate = true;
   }
   // the people currently saying something, nearest first
@@ -289,37 +310,60 @@ function chengMesh(look) {
   g.root.add(g.body, footShadow()); return g;
 }
 
+function canopyMesh() { // a striped canopy and its lines
+  const g = new THREE.Group(), n = 14, seg = []; for (let i = 0; i < n; i++) seg.push(paint(new THREE.SphereGeometry(3.6, 3, 7, i / n * 6.2832, 6.2832 / n, 0, 1.15).scale(1, .72, 1).translate(0, 4.6, 0).toNonIndexed(), i % 2 ? [.75, .74, .70] : [.70, .12, .03]));
+  g.add(new THREE.Mesh(merge(seg), lit(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .8, side: THREE.DoubleSide }), null, .5))); const p = []; for (let i = 0; i < n; i++) { const a = i / n * 6.2832, r = 3.6 * Math.sin(1.15); p.push(0, 1.75, i % 2 ? .2 : -.2, Math.cos(a) * r, 4.6 + 3.6 * .72 * Math.cos(1.15), Math.sin(a) * r); }
+  const l = new THREE.BufferGeometry(); l.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.add(new THREE.LineSegments(l, new THREE.LineBasicMaterial({ color: '#8a8c90' }))); return g;
+}
+
 export class Walker {
   constructor(scene, lookIndex) {
     this.g = chengMesh(LOOKS[lookIndex] || LOOKS[0]);
     this.mesh = this.g.root; this.mesh.visible = false; scene.add(this.mesh);
-    Object.assign(this, { x: 0, z: 0, a: 0, vx: 0, vz: 0, hp: 100, phase: 0, amp: 0, down: 0, fall: 0, y: 0 });
+    Object.assign(this, { x: 0, z: 0, a: 0, vx: 0, vz: 0, hp: 100, phase: 0, amp: 0, down: 0, fall: 0, y: 0, pose: 0, face: null }); // pose: human.js POSES; face: a heading to keep to (aiming)
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return this.vx * Math.cos(this.a) + this.vz * Math.sin(this.a); }
-  place(x, z, a) { Object.assign(this, { x, z, a, vx: 0, vz: 0, down: 0, fall: 0 }); }
+  place(x, z, a) { Object.assign(this, { x, z, a, vx: 0, vz: 0, down: 0, fall: 0, chute: 0, splash: false }); if (this.canopy) this.canopy.visible = false; this.unseat(); }
   knock(vx, vz, secs) { this.down = secs; const s = Math.hypot(vx, vz) || 1; this.a = Math.atan2(-vz, -vx); this.vx = vx / s * Math.min(5, s); this.vz = vz / s * Math.min(5, s); }
+  // on a motorbike: sit on it, lean with it and wear a helmet
+  ride(bike) {
+    const b = bike.mesh.userData.body.rotation, g = this.g, c = Math.cos(bike.a), s = Math.sin(bike.a); if (!this.hat) { this.hat = helmet('#17181b'); this.hat.scale.setScalar(1.14); g.body.add(this.hat); }
+    this.hat.visible = true; this.riding = true; g.pose.set(0, 0, 0, 6); g.root.position.set(bike.x + c * SEAT.x, bike.y + SEAT.y, bike.z + s * SEAT.x); g.root.rotation.y = -bike.a; g.body.rotation.set(b.x, 0, b.z); g.body.position.set(0, 0, 0);
+  }
+  unseat() { if (!this.riding) return; this.riding = false; this.hat.visible = false; this.g.body.rotation.set(0, 0, 0); }
+  // out of a jet: hang under a canopy, steer a little, and drift clear of roofs until there's ground to land on
+  jump(x, y, z, vx, vz) { Object.assign(this, { x, z, y, vx: vx * .3, vz: vz * .3, chute: 1, down: 0, fall: 0, clear: null }); if (!this.canopy) { this.canopy = canopyMesh(); this.g.body.add(this.canopy); } this.canopy.visible = true; }
+  float(dt, C, net, mx, my, camYaw) {
+    const fx = Math.cos(camYaw), fz = Math.sin(camYaw), k = Math.min(1, dt * 1.2), roof = Math.max(C.topAt(this.x, this.z), C.inPlay(this.x, this.z, 12) ? 0 : 60), low = this.y < roof + 6;
+    if (low && !this.clear) { let best = null; for (let r = 12; r < 1500 && !best; r += r < 200 ? 12 : 60) for (let i = 0; i < 16 && !best; i++) { const x = this.x + Math.cos(i * .3927) * r, z = this.z + Math.sin(i * .3927) * r; if (C.inPlay(x, z, 12) && !C.topAt(x, z) && !C.inWater(x, z)) best = [x, z]; } this.clear = best || [this.x, this.z]; }
+    let tx = (fx * my - fz * mx) * 9, tz = (fz * my + fx * mx) * 9; if (low) { const dx = this.clear[0] - this.x, dz = this.clear[1] - this.z, l = Math.hypot(dx, dz) || 1; tx = dx / l * 16; tz = dz / l * 16; } else if (this.clear) this.clear = null;
+    this.vx += (tx - this.vx) * k; this.vz += (tz - this.vz) * k; this.x += this.vx * dt; this.z += this.vz * dt; this.a += wrap(camYaw - this.a) * Math.min(1, dt * 2); if (!roof || this.y > roof + 1.5) this.y -= (this.y > 60 ? 13 : 6.5) * dt;
+    const g = groundY(C, net, this.x, this.z); if (this.y <= g + .05 && !roof) { this.y = g; this.chute = 0; this.canopy.visible = false; this.vx *= .3; this.vz *= .3; if (C.inWater(this.x, this.z) && !net.onPath(this.x, this.z, .2)) this.splash = true; }
+    this.phase += dt * 2; this.amp = .1;
+  }
   // mx, my: stick or keys (right, forward) relative to the camera's heading; returns the hardest hit by a car
   step(dt, C, net, mx, my, sprint, camYaw, cars) {
-    let hit = 0;
+    let hit = 0; if (this.chute) { this.float(dt, C, net, mx, my, camYaw); return 0; }
     if (this.down > 0) {
       this.down -= dt; this.fall = Math.min(1, this.fall + dt * 4);
       const k = Math.exp(-4 * dt); this.vx *= k; this.vz *= k;
     } else {
       this.fall = Math.max(0, this.fall - dt * 2.5);
-      const mag = Math.min(1, Math.hypot(mx, my)), want = this.fall > 0 ? 0 : mag < .1 ? 0 : (sprint ? 6.4 : 3.3) * Math.max(.45, mag);
+      const mag = Math.min(1, Math.hypot(mx, my)), want = this.fall > 0 ? 0 : mag < .1 ? 0 : (this.face !== null ? 2.2 : sprint ? 6.4 : 3.3) * Math.max(.45, mag);
       const fx = Math.cos(camYaw), fz = Math.sin(camYaw), dx = fx * my - fz * mx, dz = fz * my + fx * mx, dl = Math.hypot(dx, dz) || 1;
       const k = 1 - Math.exp(-dt * 10);
       this.vx += (dx / dl * want - this.vx) * k; this.vz += (dz / dl * want - this.vz) * k;
-      if (want > 0) this.a += wrap(Math.atan2(dz, dx) - this.a) * Math.min(1, dt * 12);
+      if (this.face !== null) this.a += wrap(this.face - this.a) * Math.min(1, dt * 18);
+      else if (want > 0) this.a += wrap(Math.atan2(dz, dx) - this.a) * Math.min(1, dt * 12);
     }
-    const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt, { x0, z0, x1, z1 } = C.bounds;
-    if (!(C.inWater(nx, nz) && !net.onPath(nx, nz, .2)) && nx > x0 + 5 && nx < x1 - 5 && nz > z0 + 5 && nz < z1 - 5) { this.x = nx; this.z = nz; } else { this.vx = this.vz = 0; }
+    const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt;
+    if (!(C.inWater(nx, nz) && !net.onPath(nx, nz, .2)) && C.inPlay(nx, nz)) { this.x = nx; this.z = nz; } else { this.vx = this.vz = 0; }
     for (const q of wallContacts(C, this.x, this.z, .32, [])) { this.x += q.nx * q.pen; this.z += q.nz * q.pen; }
     // cars are solid; a moving one knocks you down
     for (const c of cars) {
       if (Math.abs(c.x - this.x) > 8 || Math.abs(c.z - this.z) > 8) continue;
-      const [lx, lz] = carLocal(c, this.x, this.z), px = HL + .32 - Math.abs(lx), pz = HW + .32 - Math.abs(lz);
+      const [hl, hw] = sizeOf(c), [lx, lz] = carLocal(c, this.x, this.z), px = hl + .32 - Math.abs(lx), pz = hw + .32 - Math.abs(lz); if (c.alt > 2) continue;
       if (px <= 0 || pz <= 0) continue;
       const ca = Math.cos(c.a), sa = Math.sin(c.a);
       // pushed out the shortest way; lying down, you're shoved aside, not pushed along ahead of the car
@@ -335,7 +379,7 @@ export class Walker {
     return hit;
   }
   sync() {
-    const g = this.g; g.pose.set(this.phase, this.amp, runOf(this.speed), 0);
+    const g = this.g; g.pose.set(this.phase, this.amp, runOf(this.speed) * (this.pose >= 2 && this.pose < 6 ? .4 : 1), this.down > 0 ? 0 : this.pose);
     g.root.position.set(this.x, this.y, this.z); g.root.rotation.y = -this.a; g.body.rotation.z = this.fall * Math.PI / 2; g.body.position.y = this.fall * .13;
   }
 }

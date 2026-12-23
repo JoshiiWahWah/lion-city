@@ -2,6 +2,7 @@
 // by the shader so they stay sharp at any distance. The designs are the game's own; no maker's badge or model is copied.
 import * as THREE from 'three';
 import { lit, NOMIRROR } from './shade.js';
+import { bikeMesh } from './bike.js';
 
 // ------------------------------------------------------------------ design curves: [x, value] pairs, nose at +x
 const D = {
@@ -220,7 +221,7 @@ const wheelMat = () => {
   const mat = new THREE.MeshStandardMaterial({ envMapIntensity: 1 }), u = mat.userData.u = { uSpin: { value: 0 }, uSteer: { value: 0 } };
   lit(mat, sh => {
     Object.assign(sh.uniforms, u);
-    const spin = v => `{ float a = uSpin, c = cos(a), s = sin(a); ${v}.xy = mat2(c, -s, s, c) * ${v}.xy; a = uSteer * hub.w; c = cos(a); s = sin(a); ${v}.xz = mat2(c, s, -s, c) * ${v}.xz; }`;
+    const spin = v => `{ float a = uSpin, c = cos(a), s = sin(a); ${v}.xy = mat2(c, s, -s, c) * ${v}.xy; a = uSteer * hub.w; c = cos(a); s = sin(a); ${v}.xz = mat2(c, -s, s, c) * ${v}.xz; }`;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 hub; uniform float uSpin, uSteer; varying float vPart;')
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${spin('objectNormal')}`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvPart = uv.y; ${spin('transformed')} transformed += hub.xyz;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vPart;').replace('#include <emissivemap_fragment>', `
@@ -242,10 +243,11 @@ function contactShadow() {
 
 const geoCache = new Map(), cached = (k, make) => geoCache.get(k) || geoCache.set(k, make()).get(k); // shared by every car of a shape, so spawning traffic doesn't leak GPU memory
 export function makeCarMesh(type, color) {
+  if (type === 'bike') return bikeMesh(color, true);
   const shape = type === 'sports' ? 'sports' : type === 'van' ? 'van' : type === 'sedan' && Math.random() < .42 ? 'suv' : 'sedan', fine = type === 'sports', g = new THREE.Group();
   const mat = carMaterial(shape, type, color), wm = wheelMat(), body = new THREE.Mesh(cached(`b|${shape}|${type}`, () => bodyGeometry(shape, type, fine)), mat), wheels = new THREE.Mesh(cached(`w|${shape}`, () => wheelGeometry(shape, fine)), wm);
   const shade = contactShadow(); g.add(body, wheels, shade); const u = mat.userData.u, w = wm.userData.u;
-  Object.assign(g.userData, { body, lit: type === 'police', wr: D[shape].wr, spin: w.uSpin, steer: w.uSteer, lamps: u.uLit, brake: { get visible() { return u.uBrake.value > 0; }, set visible(v) { u.uBrake.value = v ? 1 : 0; } }, free() { mat.dispose(); wm.dispose(); },
+  Object.assign(g.userData, { body, lit: type === 'police', wr: D[shape].wr, spin: w.uSpin, steer: w.uSteer, lamps: u.uLit, brake: { get visible() { return u.uBrake.value > 0; }, set visible(v) { u.uBrake.value = v ? 1 : 0; } }, free() { mat.dispose(); wm.dispose(); }, burn() { u.uBody.value.setRGB(.012, .011, .010); u.uGloss.value.set(.95, 0); },
     detail(d) { wheels.visible = d < 190; shade.visible = d < 130; wheels.layers.set(d < 45 ? 0 : NOMIRROR); } }); // from afar, skip what can't be seen
   return g;
 }

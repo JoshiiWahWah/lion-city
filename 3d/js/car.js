@@ -26,13 +26,16 @@ const SPECS = {
   taxi: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0, you: { accel: 8.5, top: 56, brake: 16, lat: 17.5, lock: .58 } },
   van: { accel: 5.5, top: 38, brake: 15, grip: 7, steer: .5, mass: 2, len: 2.35, r: 1.08, you: { accel: 6.5, top: 48, brake: 14, lat: 14.5, lock: .55 } },
   police: { accel: 10.5, top: 60, brake: 22, grip: 9.5, steer: .58, mass: 1.5, len: 2.25, r: 1.05, you: { accel: 12, top: 62, brake: 18, lat: 20, lock: .58 } },
+  // box: half length and half width, tall: height, seats, reach: how close you must be to get in (along, beside)
+  bike: { accel: 9, top: 50, brake: 18, grip: 9, steer: .6, mass: .35, len: 1.1, r: .45, box: [1.05, .4], tall: 1.5, seats: 1, reach: [1.9, 1.8], you: { accel: 14, top: 62, brake: 17, lat: 19, lock: .62 } },
+  jet: { mass: 14, len: 6.4, r: 1.7, box: [7.6, 1.5], tall: 3.2, seats: 1, reach: [8, 5.6] }, // flies by jet.js
 };
 const contacts = [];
 
 export class Car {
-  constructor(type, color, scene) {
+  constructor(type, color, scene, mesh) {
     Object.assign(this, { type, spec: SPECS[type], x: 0, z: 0, a: 0, vx: 0, vz: 0, steer: 0, throttle: 0, brake: 0, hand: false, hp: 100, steerNow: 0, wet: true, y: .19 });
-    this.mesh = makeCarMesh(type, color); scene.add(this.mesh);
+    this.mesh = mesh || makeCarMesh(type, color); scene.add(this.mesh);
   }
   get fwd() { return this.vx * Math.cos(this.a) + this.vz * Math.sin(this.a); }
   get speed() { return Math.hypot(this.vx, this.vz); }
@@ -43,6 +46,7 @@ export class Car {
     const u = this.mesh.userData, f = this.fwd, body = u.body.rotation, acc = dt > 0 ? (f - (this.wasF ?? f)) / dt : 0; this.wasF = f;
     u.spin.value = (u.spin.value - f * dt / u.wr) % 6.2832; u.steer.value = -this.steerNow * .5 / (1 + Math.abs(f) / 30);
     const yaw = this.a - (this.wasA ?? this.a), turn = dt > 0 ? Math.atan2(Math.sin(yaw), Math.cos(yaw)) / dt * f : 0; this.wasA = this.a; const k = Math.min(1, dt * 6);
+    if (u.lean) { body.x += (this.hp <= 0 ? 1.35 - body.x : this.parked ? .13 - body.x : Math.max(-.85, Math.min(.85, Math.atan(turn / 13))) - body.x) * k; body.z += (Math.max(-.05, Math.min(.10, acc * .006)) - body.z) * k; return; } // a bike leans in, stands on its side stand, or lies where it blew up
     body.z += (Math.max(-.030, Math.min(.030, acc * .0016)) - body.z) * k; body.x += (Math.max(-.045, Math.min(.045, -turn * .0030)) - body.x) * k;
   }
   dispose(scene) { scene.remove(this.mesh); this.mesh.userData.free(); }
@@ -96,7 +100,7 @@ export class Car {
 
 // circle pairs (front and back) for car vs car; returns the impact speed, or 0
 export function collideCars(A, B) {
-  if (Math.abs(A.x - B.x) > 7 || Math.abs(A.z - B.z) > 7) return 0;
+  const far = A.spec.len + B.spec.len + 3; if (Math.abs(A.x - B.x) > far || Math.abs(A.z - B.z) > far || A.alt > 2 || B.alt > 2) return 0;
   const R = A.spec.r + B.spec.r, ca = Math.cos(A.a), sa = Math.sin(A.a), cb = Math.cos(B.a), sb = Math.sin(B.a);
   let best = 0;
   for (const oa of [A.spec.len * .55, -A.spec.len * .55]) for (const ob of [B.spec.len * .55, -B.spec.len * .55]) {
