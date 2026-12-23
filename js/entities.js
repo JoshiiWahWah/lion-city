@@ -8,11 +8,11 @@ const circ = (c, x, y, r) => { c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
 const SAYS = ['Walao!', 'Aiyo!', 'Oi!', 'Siao ah?!', 'Wah lau eh!', 'Eh, watch it!', 'Alamak!'];
 
 const CAR_SPECS = {
-  civ: { len: 40, wid: 19, max: 400, acc: 330, grip: 7, colors: ['#c9ccd4', '#2d3b55', '#8a1f2b', '#e7e3da', '#3a3f45', '#5b6e4a', '#b0874a'] },
-  taxi: { len: 40, wid: 19, max: 380, acc: 320, grip: 7, colors: ['#1f6fd1', '#f2c230', '#e3e3e3'] },
-  sport: { len: 44, wid: 20, max: 580, acc: 460, grip: 8, colors: ['#d22d2d', '#f2f2f2', '#1d1d22', '#f5c400'] },
-  police: { len: 42, wid: 20, max: 540, acc: 480, grip: 8.5, colors: ['#f4f6f8'] },
-  van: { len: 50, wid: 22, max: 330, acc: 250, grip: 6, colors: ['#e9e6df', '#d24b3c', '#3f6fb0'] }
+  civ: { len: 40, wid: 19, max: 400, acc: 330, grip: 7, you: { accel: 40, top: 58, brake: 48, lat: 34, lock: .8 }, colors: ['#c9ccd4', '#2d3b55', '#8a1f2b', '#e7e3da', '#3a3f45', '#5b6e4a', '#b0874a'] },
+  taxi: { len: 40, wid: 19, max: 380, acc: 320, grip: 7, you: { accel: 39, top: 55, brake: 48, lat: 34, lock: .8 }, colors: ['#1f6fd1', '#f2c230', '#e3e3e3'] },
+  sport: { len: 44, wid: 20, max: 580, acc: 460, grip: 8, you: { accel: 54, top: 80, brake: 55, lat: 40, lock: .8 }, colors: ['#d22d2d', '#f2f2f2', '#1d1d22', '#f5c400'] },
+  police: { len: 42, wid: 20, max: 540, acc: 480, grip: 8.5, you: { accel: 54, top: 74, brake: 55, lat: 40, lock: .8 }, colors: ['#f4f6f8'] },
+  van: { len: 50, wid: 22, max: 330, acc: 250, grip: 6, you: { accel: 30, top: 48, brake: 40, lat: 28, lock: .75 }, colors: ['#e9e6df', '#d24b3c', '#3f6fb0'] }
 };
 
 class Car {
@@ -38,6 +38,13 @@ class Car {
     const ca = Math.cos(this.a), sa = Math.sin(this.a);
     let f = this.vx * ca + this.vy * sa, l = -this.vx * sa + this.vy * ca;
     const th = this.wreck ? 0 : this.throttle;
+    if (this === G.car) { // yours: js/handling.js, in metres
+      this.throttle = Math.max(0, th); this.brake = Math.max(0, -th);
+      [f, l] = Handling.step(this, this.hp < 30 ? { ...this.you, top: this.you.top * .6 } : this.you, f / PX, l / PX, dt, wet ? .82 : 1, false);
+      this.throttle = th; f *= PX; l *= PX; this.slip = l; this.a = wrapA(this.a);
+      this.vx = f * Math.cos(this.a) - l * Math.sin(this.a); this.vy = f * Math.sin(this.a) + l * Math.cos(this.a);
+      return this.move(dt);
+    }
     if (th > 0) f += this.acc * th * dt * (f < 0 ? 2.2 : 1);
     else if (th < 0) f += f > 15 ? this.acc * 1.9 * th * dt : this.acc * .55 * th * dt;
     f = clamp(f, -this.max * .35, this.max * (this.hp < 30 ? .6 : 1));
@@ -59,7 +66,7 @@ class Car {
       const m = Math.hypot(p.x, p.y) || 1, nx = p.x / m, ny = p.y / m;
       this.x += p.x; this.y += p.y;
       const vn = this.vx * nx + this.vy * ny;
-      if (vn < 0) { this.vx -= 1.35 * vn * nx; this.vy -= 1.35 * vn * ny; impact = Math.max(impact, -vn); }
+      if (vn < 0) { this.vx -= 1.35 * vn * nx; this.vy -= 1.35 * vn * ny; impact = Math.max(impact, -vn); if (this === G.car) this.w = (this.w || 0) + clamp(-vn / PX * ((cx - this.x) * ny - (cy - this.y) * nx) / PX * .5, -1.2, 1.2); } // a wall turns the nose along it
     }
     if (impact > 110 && !this.gang) this.damage((impact - 110) * .09); // story cars only give way to you (game.js)
     return impact;

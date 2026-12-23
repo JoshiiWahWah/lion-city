@@ -28,9 +28,9 @@ export class Spray {
     for (const o of cars) {
       const d = Math.hypot(o.x - cam.x, o.z - cam.z); if (d > 75) continue;
       const c = Math.cos(o.a), s = Math.sin(o.a), sp = Math.hypot(o.vx, o.vz), slip = Math.abs(-o.vx * s + o.vz * c), main = o.type === 'sports', red = o.mesh.userData.brake.visible ? .75 : .32;
-      o.puff = (o.puff || 0) + dt * (sp > 7 ? Math.min(1, (sp - 7) / 22) * (main ? 34 : 16) : 0) + dt * Math.max(0, Math.min(1, (slip - 2.2) / 4)) * 70; const smoke = slip > 2.2;
+      o.puff = (o.puff || 0) + dt * (sp > 7 ? Math.min(1, (sp - 7) / 22) * (main ? 34 : 16) : 0) + dt * Math.max(0, Math.min(1, (slip - 2.2) / 4)) * 42; const smoke = slip > 2.2;
       while (o.puff > 1) { o.puff--; const w = rnd() < .5 ? .78 : -.78, b = -1.5 - rnd() * .9, x = o.x + c * b - s * w, z = o.z + s * b + c * w;
-        if (smoke) this.add(x, .35 + rnd() * .2, z, o.vx * .28 + (rnd() - .5) * 2, .5 + rnd() * .7, o.vz * .28 + (rnd() - .5) * 2, .55, 1.7 + rnd() * 1.2, 1.5 + rnd() * 1.1, .62, red * .35);
+        if (smoke) this.add(x, .35 + rnd() * .2, z, o.vx * .28 + (rnd() - .5) * 2, .5 + rnd() * .7, o.vz * .28 + (rnd() - .5) * 2, .55, 1.7 + rnd() * 1.2, 1.2 + rnd() * .9, .40, red * .22);
         else this.add(x, .30 + rnd() * .25, z, o.vx * .42 + (rnd() - .5) * 1.4, .35 + rnd() * .6, o.vz * .42 + (rnd() - .5) * 1.4, .35, 1.1 + rnd() * .8, .6 + rnd() * .5, Math.min(.30, .06 + sp * .0075), red); }
     }
     // farthest first, so the puffs blend properly

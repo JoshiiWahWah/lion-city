@@ -374,7 +374,8 @@ function frame(now) {
   watchSpeed(now - last);
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (G.playing && !G.paused && !G.dlg && !G.map) step(dt);
-  else if (!G.playing) { G.t += dt; const a = G.t * .05; camera.position.set(player.x + Math.cos(a) * 320, 120, player.z + Math.sin(a) * 320); camera.lookAt(player.x, 40, player.z); }
+  sound.pause(!G.playing || G.paused || !!G.dlg || !!G.map);
+  if (!G.playing) { G.t += dt; const a = G.t * .05; camera.position.set(player.x + Math.cos(a) * 320, 120, player.z + Math.sin(a) * 320); camera.lookAt(player.x, 40, player.z); }
   const blink = Math.floor(G.t * 6) % 2;
   movingLights(blink);
   BAR.red.value.setRGB(blink ? 20 : 1, .35, .6); BAR.blue.value.setRGB(.4, blink ? .3 : 2.6, blink ? 1.2 : 24);
@@ -403,7 +404,7 @@ function step(dt) {
   acc += dt; let n = 0;
   while (acc >= 1 / 120 && n++ < 8) {
     acc -= 1 / 120;
-    const ox = player.x, oz = player.z, hit = player.step(1 / 120, C, C.roadAt(player.x, player.z, 1) !== null);
+    player.human = true; const ox = player.x, oz = player.z, hit = player.step(1 / 120, C, C.roadAt(player.x, player.z, 1) !== null);
     if (hit > 4) sound.knock(hit);
     if (!G.foot) missions.bump(hit);
     if (G.foot && C.inWater(player.x, player.z)) { player.x = ox; player.z = oz; player.vx = player.vz = 0; } // an empty car stops at the water's edge
@@ -485,7 +486,8 @@ function step(dt) {
     camera.lookAt(camTarget);
     if (Math.abs(camera.fov - 60) > .05) { camera.fov += (60 - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   } else { // chase, far chase, bumper
-    G.camYaw += Math.atan2(Math.sin(player.a - G.camYaw), Math.cos(player.a - G.camYaw)) * Math.min(1, dt * (mode === 2 ? 20 : 4));
+    const look = player.a + (mode !== 2 && player.fwd > 4 ? clamp(Math.atan2(player.slip || 0, player.fwd), -.9, .9) * .5 : 0); // in a slide, look partly where the car is going
+    G.camYaw += wrapA(look - G.camYaw) * Math.min(1, dt * (mode === 2 ? 20 : 5));
     const back = [6.9 + sp * .01, 15 + sp * .08, -1.0][mode], up = [2.45, 6.6, 1.25][mode];
     fwdV.set(Math.cos(G.camYaw), 0, Math.sin(G.camYaw));
     camWant.set(player.x - fwdV.x * back, up, player.z - fwdV.z * back);
@@ -496,8 +498,7 @@ function step(dt) {
     if (Math.abs(camera.fov - fov) > .05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 3); camera.updateProjectionMatrix(); }
   }
   // hud and sound
-  const near = police.list.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)), 1e9);
-  sound.update(G.foot ? 0 : sp, G.foot ? 0 : player.throttle, G.heat > 0 && police.list.length > 0, near, G.t, !G.foot);
+  sound.update(G.foot ? null : player, G.heat > 0 ? police.list.reduce((m, c) => c.active ? Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)) : m, 1e9) : 1e9, dt);
   hud.update(f, G.heat, G.cash, dt);
   hud.minimap(f, police.list, allMarks());
   hud.objective(race && race.on ? '' : missions.objective());

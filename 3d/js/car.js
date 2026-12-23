@@ -1,7 +1,8 @@
-// Cars: arcade physics (wet roads, handbrake drifts, wall hits).
+// Cars: how traffic and police cars move, and wall hits for every car. The car you drive uses js/handling.js.
 import * as THREE from 'three';
 import { wallContacts } from './city.js';
 import { makeCarMesh } from './carbody.js';
+import '../../js/handling.js'; // the car you drive, shared with the 2D game
 
 export function paint(geo, rgb) {
   const n = geo.attributes.position.count, c = new Float32Array(n * 3);
@@ -20,11 +21,11 @@ export function merge(geos) {
   return out;
 }
 const SPECS = {
-  sports: { accel: 11, top: 64, brake: 22, grip: 9, steer: .55, mass: 1.2, len: 2.25, r: 1.05 },
-  sedan: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0 },
-  taxi: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0 },
-  van: { accel: 5.5, top: 38, brake: 15, grip: 7, steer: .5, mass: 2, len: 2.35, r: 1.08 },
-  police: { accel: 10.5, top: 60, brake: 22, grip: 9.5, steer: .58, mass: 1.5, len: 2.25, r: 1.05 },
+  sports: { accel: 11, top: 64, brake: 22, grip: 9, steer: .55, mass: 1.2, len: 2.25, r: 1.05, you: { accel: 12.5, top: 64, brake: 18, lat: 21, lock: .58 } },
+  sedan: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0, you: { accel: 8.5, top: 56, brake: 16, lat: 17.5, lock: .58 } },
+  taxi: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0, you: { accel: 8.5, top: 56, brake: 16, lat: 17.5, lock: .58 } },
+  van: { accel: 5.5, top: 38, brake: 15, grip: 7, steer: .5, mass: 2, len: 2.35, r: 1.08, you: { accel: 6.5, top: 48, brake: 14, lat: 14.5, lock: .55 } },
+  police: { accel: 10.5, top: 60, brake: 22, grip: 9.5, steer: .58, mass: 1.5, len: 2.25, r: 1.05, you: { accel: 12, top: 62, brake: 18, lat: 20, lock: .58 } },
 };
 const contacts = [];
 
@@ -35,7 +36,7 @@ export class Car {
   }
   get fwd() { return this.vx * Math.cos(this.a) + this.vz * Math.sin(this.a); }
   get speed() { return Math.hypot(this.vx, this.vz); }
-  place(x, z, a) { this.x = x; this.z = z; this.a = a; this.vx = this.vz = 0; this.steerNow = 0; this.sync(); }
+  place(x, z, a) { this.x = x; this.z = z; this.a = a; this.vx = this.vz = 0; this.steerNow = this.w = this.drift = this.slip = 0; this.sync(); }
   sync() { this.mesh.position.set(this.x, this.y, this.z); this.mesh.rotation.y = -this.a; }
   // once a frame: wheels turn with the road, and the body leans and dips on its springs
   animate(dt) {
@@ -50,18 +51,23 @@ export class Car {
     const S = this.spec, ca = Math.cos(this.a), sa = Math.sin(this.a);
     let vf = this.vx * ca + this.vz * sa, vr = -this.vx * sa + this.vz * ca;
     const off = !onRoad;
-    if (this.throttle > 0) vf += S.accel * this.throttle * Math.max(0, 1 - vf / (S.top * (off ? .55 : 1))) * dt;
-    if (this.brake > 0) { if (vf > .5) vf = Math.max(0, vf - S.brake * this.brake * dt); else vf = Math.max(-11, vf - S.accel * .6 * this.brake * dt); }
-    if (this.throttle > 0 && vf < -.3) vf = Math.min(0, vf + S.brake * dt);
-    vf -= vf * (.12 + (off ? .5 : 0)) * dt + Math.sign(vf) * Math.min(Math.abs(vf), .35 * dt);
-    if (this.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5 * dt);
-    if (this.parked) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt); // nobody in it: handbrake on, in gear
-    const grip = this.hand ? 1.6 : S.grip * (this.wet ? .78 : 1) * (off ? .7 : 1);
-    vr *= Math.exp(-grip * dt);
-    // steering eases in, and tightens less at speed
-    this.steerNow += (this.steer - this.steerNow) * Math.min(1, dt * 7);
-    const maxA = S.steer / (1 + Math.abs(vf) / 22);
-    this.a += vf / 2.6 * Math.tan(this.steerNow * maxA) * (this.hand ? 1.35 : 1) * dt;
+    if (this.human) { // yours, or one you left
+      [vf, vr] = Handling.step(this, S.you, vf, vr, dt, this.wet ? .9 : 1, off);
+      if (this.parked) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt);
+    } else {
+      if (this.throttle > 0) vf += S.accel * this.throttle * Math.max(0, 1 - vf / (S.top * (off ? .55 : 1))) * dt;
+      if (this.brake > 0) { if (vf > .5) vf = Math.max(0, vf - S.brake * this.brake * dt); else vf = Math.max(-11, vf - S.accel * .6 * this.brake * dt); }
+      if (this.throttle > 0 && vf < -.3) vf = Math.min(0, vf + S.brake * dt);
+      vf -= vf * (.12 + (off ? .5 : 0)) * dt + Math.sign(vf) * Math.min(Math.abs(vf), .35 * dt);
+      if (this.hand) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 5 * dt);
+      if (this.parked) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 9 * dt); // nobody in it: handbrake on, in gear
+      const grip = this.hand ? 1.6 : S.grip * (this.wet ? .78 : 1) * (off ? .7 : 1);
+      vr *= Math.exp(-grip * dt);
+      // steering eases in, and tightens less at speed
+      this.steerNow += (this.steer - this.steerNow) * Math.min(1, dt * 7);
+      const maxA = S.steer / (1 + Math.abs(vf) / 22);
+      this.a += vf / 2.6 * Math.tan(this.steerNow * maxA) * (this.hand ? 1.35 : 1) * dt;
+    }
     const c2 = Math.cos(this.a), s2 = Math.sin(this.a);
     this.vx = c2 * vf - s2 * vr; this.vz = s2 * vf + c2 * vr;
     // move in small steps so fast cars can't pass through thin walls
@@ -74,7 +80,10 @@ export class Car {
         for (const q of wallContacts(C, this.x + cc * o, this.z + ss * o, S.r, contacts)) {
           this.x += q.nx * q.pen; this.z += q.nz * q.pen;
           const vn = this.vx * q.nx + this.vz * q.nz;
-          if (vn < 0) { this.vx -= 1.25 * vn * q.nx; this.vz -= 1.25 * vn * q.nz; hit = Math.max(hit, -vn); }
+          if (vn < 0) {
+            this.vx -= 1.25 * vn * q.nx; this.vz -= 1.25 * vn * q.nz; hit = Math.max(hit, -vn);
+            if (this.human) this.w += Math.max(-1.2, Math.min(1.2, -vn * o * (q.nz * cc - q.nx * ss) * .5)); // a wall turns the nose along it
+          }
         }
       }
     }

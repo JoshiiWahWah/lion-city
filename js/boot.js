@@ -14,7 +14,7 @@
   }
   go.textContent = 'Building the city…';
   await new Promise(ok => setTimeout(ok, 30)); // let that label show before the heavy work
-  for (const f of ['world', 'draw', 'entities', 'audio', 'missions', 'render', 'game', 'life', 'story', 'touch'])
+  for (const f of ['world', 'draw', 'handling', 'entities', 'sounds', 'audio', 'missions', 'render', 'game', 'life', 'story', 'touch'])
     await new Promise((ok, bad) => { const s = document.createElement('script'); s.src = `js/${f}.js`; s.onload = ok; s.onerror = bad; document.body.append(s); });
   window.LC.start();
 })();

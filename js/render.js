@@ -177,7 +177,7 @@ function hud(dt) {
   // engine, siren and rain sound follow the scene
   let siren = 0;
   for (const c of G.cops) if (c.siren) siren = Math.max(siren, 1 - Math.hypot(c.x - P.x, c.y - P.y) / 900);
-  Sfx.set(!!G.car && !G.paused, G.car ? Math.min(1, Math.abs(G.car.fwd) / G.car.max) + (G.car.throttle > 0 ? .15 : 0) : 0, G.paused ? 0 : siren, G.rain && !G.paused);
+  Sfx.set(G.car, siren, G.rain, G.paused, dt);
   if ((hudT -= dt) > 0) return;
   hudT = .1;
   const cash = $('cash');

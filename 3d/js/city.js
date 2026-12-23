@@ -37,8 +37,8 @@ function polyIndex(list, cell) { // polygons with bounding boxes, bucketed on a 
       for (let iz = Math.floor(z0 / cell); iz <= Math.floor(z1 / cell); iz++) { const k = key(ix, iz); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
   });
   return (x, z) => {
-    const c = grid.get(key(Math.floor(x / cell), Math.floor(z / cell)));
-    return !!c && c.some(i => { const b = list[i].bb; return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inPoly(x, z, list[i]); });
+    const c = grid.get(key(Math.floor(x / cell), Math.floor(z / cell))), i = c && c.find(i => { const b = list[i].bb; return x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inPoly(x, z, list[i]); });
+    return i === undefined ? null : list[i]; // the polygon the point is in
   };
 }
 const toPoly = o => ({ rings: [pts2(o.p), ...(o.h || []).map(pts2)] });
@@ -74,6 +74,12 @@ export function loadCity(data) {
   C.roadAt = roadAtFn(C);
   // buildings: walls you can hit (only parts that reach the ground), and an inside test
   C.buildings = data.buildings.map(b => ({ rings: [pts2(b.p), ...(b.h || []).map(pts2)], h: b.y[0], mh: b.y[1], c: b.c, n: b.n }));
+  // a few link bridges are mapped as if they reached the ground, right across a street: lift them so you drive underneath
+  const low = polyIndex(C.buildings.filter(b => b.mh <= 2.5), 50);
+  for (const e of C.edges) if (e.k <= 5) for (let i = 1; i < e.pts.length; i++) {
+    const [ax, az] = e.pts[i - 1], [bx, bz] = e.pts[i], n = Math.ceil(Math.hypot(bx - ax, bz - az));
+    for (let j = 0; j < n; j++) { const b = low(ax + (bx - ax) * (j + .5) / n, az + (bz - az) * (j + .5) / n); if (b && b.mh <= 2.5) b.mh = Math.min(5.2, Math.max(4, b.h - 3)); }
+  }
   C.wallGrid = new Map();
   const addWall = (ax, az, bx, bz) => {
     for (let ix = Math.floor((Math.min(ax, bx) - 3) / CELL); ix <= Math.floor((Math.max(ax, bx) + 3) / CELL); ix++)
@@ -133,7 +139,11 @@ export function loadCity(data) {
         const [px, pz] = L[i - 1], [qx, qz] = L[i];
         const ax = px + (qx - px) * t0, az = pz + (qz - pz) * t0, bx = px + (qx - px) * t1, bz = pz + (qz - pz) * t1;
         if (!inWaterPoly((ax + bx) / 2, (az + bz) / 2)) continue;
-        C.parapets.push([ax, az, bx, bz]); addWall(ax, az, bx, bz);
+        const n = Math.ceil(Math.hypot(bx - ax, bz - az) / 3), at = j => [ax + (bx - ax) * j / n, az + (bz - az) * j / n];
+        for (let j = 0, from = 0; j <= n; j++) { // leave a gap where another road crosses
+          const [mx, mz] = at(j + .5); if (j < n && !C.roadAt(mx, mz, .3)) continue;
+          if (j > from) { const u = at(from), v = at(j); C.parapets.push([...u, ...v]); addWall(...u, ...v); } from = j + 1;
+        }
       }
     }
   }

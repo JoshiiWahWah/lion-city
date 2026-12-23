@@ -248,6 +248,10 @@ function updateWorld(dt) {
         }
       } else if (c.mode === 'gang') Story.drive(c, dt);
       const imp = c.physics(dt, wet);
+      if (c === G.car && c.speed > 60 && Math.abs(c.slip || 0) > 3 && Math.random() < dt * 60) { // tyre smoke off the back wheels in a slide
+        const k = Math.random() < .5 ? .4 : -.4, bx = c.x - Math.cos(c.a) * c.len * .32 - Math.sin(c.a) * c.wid * k, by = c.y - Math.sin(c.a) * c.len * .32 + Math.cos(c.a) * c.wid * k;
+        puff(bx, by, '205,205,212', 5, .9, c.vx * .12 + rnd(-12, 12), c.vy * .12 + rnd(-12, 12), 16);
+      }
       if (c === G.car && imp > 60) { Jobs.bump(imp); G.shake = Math.min(8, imp / 40); Sfx.thud(imp / 600); if (imp > 260) hurt((imp - 260) * .05); }
     }
     if (c.hp < 40 && Math.random() < dt * (c.wreck ? 14 : 6)) {
