@@ -40,3 +40,16 @@ and for the street furniture (`big.json` is a cut of the whole area made with `t
 `tools/overpass-lion-city.txt` is the equivalent Overpass API query, for anyone with access to an Overpass server.
 
 This licence covers these map data files only, not the game's code or art.
+
+# The people
+
+`people.bin` holds the bodies, clothes, hair and shoes of the people in the 3D game. The bodies start from the base mesh
+and the shape targets of MakeHuman (github.com/makehumancommunity/makehuman, commit
+a8bc2d54ff0ac92e78ff71431b1023eda42bf482), which its authors released under CC0 1.0:
+https://creativecommons.org/publicdomain/zero/1.0/. Clothes, hair, shoes, bags and glasses were made for this game by
+`tools/make_people.py`; no MakeHuman clothes, hair, skins or program code are used. This file is not part of the map
+database above and the ODbL does not apply to it.
+
+To rebuild it from a folder with MakeHuman's own files:
+
+    python -I tools/make_people.py makehuman-folder 3d/data/people.bin

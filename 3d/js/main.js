@@ -9,6 +9,7 @@ import { Traffic, Police, collideAll } from './ai.js';
 import { Hud, setupTouch } from './hud.js';
 import { Sound } from './sound.js';
 import { People, Walker, groundY, sizeOf } from './people.js';
+import { loadBodies } from './human.js';
 import { Missions } from './missions.js';
 import { Spray } from './spray.js';
 import { Arms, ARMS, ORDER, HiddenSaw } from './arms.js';
@@ -30,8 +31,8 @@ const touch = matchMedia('(pointer: coarse)').matches;
 const saved = (() => { try { return JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { return {}; } })();
 let quality = saved.qualityPick || (touch || Math.min(screen.width, screen.height) < 700 ? 'low' : 'high'); // auto unless the player chose
 const QUALITY = {
-  high: { mirror: 2, rain: 3200, trees: 2600, traffic: 84, police: 6, peds: 200, pr: Math.min(devicePixelRatio, 1.5), samples: 4, blur: 9, far: 3000, spray: 260, parked: 240, parkedFar: 170, pools: 1 },
-  low: { mirror: 4, rain: 900, trees: 700, traffic: 36, police: 4, peds: 90, pr: Math.min(devicePixelRatio, 1.25), samples: 0, blur: 0, far: 2000, spray: 70, parked: 80, parkedFar: 100, pools: .6 },
+  high: { mirror: 2, rain: 3200, trees: 2600, traffic: 84, police: 6, peds: 200, near: 11, fine: 10, pr: Math.min(devicePixelRatio, 1.5), samples: 4, blur: 9, far: 3000, spray: 260, parked: 240, parkedFar: 170, pools: 1 },
+  low: { mirror: 4, rain: 900, trees: 700, traffic: 36, police: 4, peds: 90, near: 6, fine: 4, pr: Math.min(devicePixelRatio, 1.25), samples: 0, blur: 0, far: 2000, spray: 70, parked: 80, parkedFar: 100, pools: .6 },
 };
 const Q = { ...QUALITY[quality] };
 const counts = (o, ids) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => ids.includes(k) && Number.isFinite(v) && v >= 0)); // saved amounts, only of things that exist
@@ -60,8 +61,8 @@ const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, .3, Q.f
 const sound = new Sound(); addNoises(sound); sound.setMuted(G.muted);
 const airs = new Airs(sound, { G, save: () => save(), bolt: v => fx.bolt(v, G.t), show: (name, title) => { const b = $('tuned'); b.querySelector('b').textContent = name; b.querySelector('small').textContent = title; b.hidden = false; clearTimeout(b.t); b.t = setTimeout(() => { b.hidden = true; }, 3200); $('radio').textContent = `Radio: ${name}`; } });
 
-const fetched = [0, 0, 0]; // bytes so far of the map files
-async function fetchMap(url, which) {
+const fetched = [0, 0, 0, 0]; // bytes so far of the map files and the people
+async function fetchMap(url, which, raw = false) {
   const res = await fetch(url);
   if (!res.ok) throw new Error('map ' + res.status);
   const reader = res.body.getReader(), parts = [];
@@ -69,10 +70,10 @@ async function fetchMap(url, which) {
   for (;;) {
     const { done, value } = await reader.read(); if (done) break;
     parts.push(value); got += value.length; fetched[which] = got;
-    $('loadmsg').textContent = `Loading the city… ${Math.min(99, Math.round((fetched[0] + fetched[1] + fetched[2]) / 9.97e6 * 100))}%`; // about 10 MB in all
+    $('loadmsg').textContent = `Loading the city… ${Math.min(99, Math.round(fetched.reduce((a, b) => a + b) / 12.2e6 * 100))}%`; // about 12 MB in all
   }
   const all = new Uint8Array(got); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
-  return JSON.parse(new TextDecoder().decode(all));
+  return raw ? all.buffer : JSON.parse(new TextDecoder().decode(all));
 }
 const frameWait = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
@@ -85,9 +86,9 @@ window.LC3D = { G, scene, camera, renderer, get C() { return C; }, get player() 
   addHeat: (n, w) => addHeat(n, w), toggleFoot: () => toggleFoot() }; // handle for testing in the console
 (async () => {
   try {
-    const [main, outskirts, things] = await Promise.all([fetchMap('data/lion-city.json', 0), fetchMap('data/outskirts.json', 1), fetchMap('data/street.json', 2)]), data = joinMaps(main, outskirts);
+    const [main, outskirts, things, bodies] = await Promise.all([fetchMap('data/lion-city.json', 0), fetchMap('data/outskirts.json', 1), fetchMap('data/street.json', 2), fetchMap('data/people.bin', 3, true)]), data = joinMaps(main, outskirts);
     $('loadmsg').textContent = 'Building the city…'; await frameWait();
-    C = loadCity(data); C.single = things.tree.reduce((a, v, i) => { if (i & 1) a[a.length - 1].push(v / 10); else a.push([v / 10]); return a; }, []);
+    await loadBodies(bodies); C = loadCity(data); C.single = things.tree.reduce((a, v, i) => { if (i & 1) a[a.length - 1].push(v / 10); else a.push([v / 10]); return a; }, []);
     city = buildCityMeshes(C, scene, Q);
     airbase = new Airbase({ C, scene, G }); city.lights.push(...airbase.lights);
     street = new Street({ C, scene, q: Q, data: things, lamps: city.lampParts }); city.lights.push(...street.lights);
@@ -97,7 +98,7 @@ window.LC3D = { G, scene, camera, renderer, get C() { return C; }, get player() 
     police = new Police(C, scene, Q.police);
     own = player = new Car('sports', '#848a91', scene); // the grey sports car from the 2D game
     Object.assign(airbase, { hud, police, api: { focus, addHeat: (n, why) => addHeat(n, why), guard: (x, z) => { const car = new Car('police', '#f2f2f2', scene); car.place(x, z, Math.atan2(focus().z - z, focus().x - x)); police.adopt(car).direct = true; } } });
-    people = new People(C, scene, Q.peds, camera); people.stops = street.pools.shelter; street.net = people.net;
+    people = new People(C, scene, Q.peds, camera); people.near = Q.near; people.fine = Q.fine; people.stops = street.pools.shelter; street.net = people.net;
     street.api = { knocked: (p, v) => { sound.once(p.tall ? 'clang' : 'clatter', Math.min(.55, .2 + v * .02), Math.hypot(p.x - focus().x, p.z - focus().z)); for (let i = 0; i < 6; i++) spray.add(p.x, .5 + i * .1, p.z, (Math.random() - .5) * 4, 1 + Math.random() * 2, (Math.random() - .5) * 4, .4, .3, .5, .6, .5); },
       toll: () => { if (G.busy || race && race.on) return; G.cash = Math.max(0, G.cash - 2); sound.tone(1320, .09, .06); sound.tone(1760, .12, .06, .11); hud.feed('ERP: $2.00'); } };
     walker = new Walker(scene, look);
@@ -474,7 +475,7 @@ function goLow() {
   quality = 'low'; Object.assign(Q, QUALITY.low); qualLabel();
   renderer.setPixelRatio(Q.pr); fx.low(Q);
   camera.far = Q.far; camera.updateProjectionMatrix();
-  traffic.max = Q.traffic; police.max = Q.police; people.max = Q.peds; animals.max = { dog: 6, cat: 6, bird: 26 };
+  traffic.max = Q.traffic; police.max = Q.police; people.max = Q.peds; people.near = Q.near; people.fine = Q.fine; animals.max = { dog: 6, cat: 6, bird: 26 };
   const tell = () => hud.feed('3D was running slowly, so graphics are now Low. Change it in the pause menu.');
   if (G.playing) tell(); else $('go').addEventListener('click', tell, { once: true });
 }

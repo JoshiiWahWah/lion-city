@@ -14,8 +14,8 @@ const STORY_C = '#e05cff';
 const GANGS = { salakau: { name: 'Salakau', body: '#a8192b', c: '#ff4d4d' }, sakongsa: { name: 'Sakongsa', body: '#16502f', c: '#3ddc84' } };
 // the 2D game's colours for each figure; img is the portrait in img/ (drawn from the 2D game's portraits)
 const NPC = {
-  ma: { name: 'AH MA', img: 'ma', shirt: '#3f6b8a', pants: '#1d1d22', hair: '#cfcac2', skin: '#d9a47a', long: true },
-  wing: { name: 'COUSIN WING', img: 'wing', shirt: '#7a1f2b', pants: '#1d1d22', hair: '#121014', skin: '#e0ae86' },
+  ma: { name: 'AH MA', img: 'ma', shirt: '#3f6b8a', pants: '#1d1d22', hair: '#cfcac2', skin: '#d9a47a', long: true, style: 5 },
+  wing: { name: 'COUSIN WING', img: 'wing', shirt: '#7a1f2b', pants: '#1d1d22', hair: '#121014', skin: '#e0ae86', style: 0 },
   rat: { name: 'THE RAT', img: 'rat', shirt: '#4d5e3a', pants: '#2b2f3a', hair: '#121014', skin: '#e3b28c' },
   bestie: { name: 'EX-BESTIE', img: 'bestie', shirt: '#d9b45a', pants: '#1d1d22', hair: '#3a2418', skin: '#ecc29f', long: true },
 };
@@ -264,7 +264,7 @@ export class Missions {
 
   // ---------- people in the world: Ah Ma, Wing, your friends (drawn with the pedestrians, but they stay put)
   actor(spec, x, z, a, say) {
-    const p = { x, z, a, skin: spec.skin, hair: spec.hair, shirt: spec.shirt, pants: spec.pants, long: !!spec.long, umb: null, state: 'idle', fall: 0, sp: 0, phase: 0, say, sayT: say ? 1e9 : 0 };
+    const p = { x, z, a, skin: spec.skin, hair: spec.hair, shirt: spec.shirt, pants: spec.pants, long: !!spec.long, style: spec.style, umb: null, state: 'idle', fall: 0, sp: 0, phase: 0, say, sayT: say ? 1e9 : 0 };
     this.people.extras.push(p); return p;
   }
   dropActors(list) { this.people.extras = this.people.extras.filter(p => !list.includes(p)); }

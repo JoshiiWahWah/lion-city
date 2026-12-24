@@ -7,6 +7,7 @@ const rnd = () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed 
 export const NL = 4; // moving lights (the two nearest police cars' red and blue)
 export const MIRROR_Y = .19; // height of the road surface, the plane the city is mirrored in
 export const NOMIRROR = 1; // layer for things that lie on that plane or shouldn't be mirrored
+export const ONLYMIRROR = 2; // layer for plainer stand-ins, seen only in the mirror
 export const U = { // uniforms shared by every material, so one update reaches them all
   uTime: { value: 0 }, uBolt: { value: 0 }, uSee: { value: new THREE.Vector4(0, 0, 0, 1e9) }, uNoise: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: .001 },
   uLamp: { value: null }, uLampBox: { value: new THREE.Vector3(0, 0, 1) },

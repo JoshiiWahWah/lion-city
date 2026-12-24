@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { waterShapesGeometry, rand } from './city.js';
-import { U, LIGHT, lightUniforms, noiseTexture, bayMaterial, LampMap, MIRROR_Y, NOMIRROR } from './shade.js';
+import { U, LIGHT, lightUniforms, noiseTexture, bayMaterial, LampMap, MIRROR_Y, NOMIRROR, ONLYMIRROR } from './shade.js';
 
 const SKY = /* glsl */`
   vec3 skyCol(vec3 d) { // broken cloud, darker overhead, a pale band low down where the last daylight comes through
@@ -85,7 +85,7 @@ export function setupFx(renderer, scene, camera, C, q, lamps) {
   const HDR = { type: THREE.UnsignedInt101111Type, format: THREE.RGBFormat, depthBuffer: false };
   const size = new THREE.Vector2(), ires = new THREE.Vector2();
   let scale = 1, main = null, /* share of the screen's pixels drawn; main.js adjusts it to hold the frame rate */ mir = [], down = [], first = true;
-  const mirCam = new THREE.PerspectiveCamera(); mirCam.matrixAutoUpdate = false; mirCam.layers.set(0);
+  const mirCam = new THREE.PerspectiveCamera(); mirCam.matrixAutoUpdate = false; mirCam.layers.set(0); mirCam.layers.enable(ONLYMIRROR);
   const FLIP = new THREE.Matrix4().makeScale(1, -1, 1), MIR = new THREE.Matrix4().makeScale(1, -1, 1).setPosition(0, 2 * MIRROR_Y, 0);
 
   function alloc() {

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { paint, merge } from './car.js';
 import { lit, NOMIRROR } from './shade.js';
-import { bodyGeometry, bodyMaterial, code, POSES } from './human.js';
+import { bodyGeometry, bodyMaterial, between, code, wear, POSES } from './human.js';
 
 export const SEAT = { x: -.24, y: -.09 }; // where the rider's body sits, from the bike's middle and the ground
 const R = .30, FX = .69, RX = -.62; // wheel size, axles
@@ -41,8 +41,8 @@ export function helmet(color) { // worn on a body in the riding pose, which lean
 }
 function rider(female) {
   const v = (c, a = 0) => { const k = code(c, [0, 0, 0, 0]); return { value: new THREE.Vector4(k[0] / 255, k[1] / 255, k[2] / 255, a) }; }, g = new THREE.Group();
-  const mat = bodyMaterial({ uniforms: { iA: v(any(JACKETS)), iB: v('#23262e', .2), iC: v(any(SKINS)), iD: v('#141012'), iP: { value: new THREE.Vector4(0, 0, 0, POSES.ride) } } });
-  const body = new THREE.Mesh(riderGeo[female] = riderGeo[female] || bodyGeometry({ female, long: female, seg: 12, sub: 2 }), mat), h = helmet(any(HELMETS)); g.add(body, h); g.position.set(SEAT.x, SEAT.y, 0); g.userData.free = () => { mat.dispose(); h.material.dispose(); }; return g;
+  const set = female ? 'womenFar' : 'menFar', mat = bodyMaterial(set, { woman: female, uniforms: { iA: v(any(JACKETS), 17 / 255), iB: v('#23262e', 1 / 255), iC: v(any(SKINS)), iD: v('#141012'), iP: { value: new THREE.Vector4(0, 0, 0, POSES.ride) }, iQ: { value: new THREE.Vector4(wear('body', 'long', 'legs', 'shoes', ...(Math.random() < .3 ? ['pack'] : [])), between(Math.floor(Math.random() * 4), 1, Math.random() * .5), Math.random(), 0) } } });
+  const body = new THREE.Mesh(riderGeo[set] = riderGeo[set] || bodyGeometry(set), mat), h = helmet(any(HELMETS)); g.add(body, h); g.position.set(SEAT.x, SEAT.y, 0); g.userData.free = () => { mat.dispose(); h.material.dispose(); }; return g;
 }
 function shadow() {
   shadowMat = shadowMat || new THREE.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -20, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
