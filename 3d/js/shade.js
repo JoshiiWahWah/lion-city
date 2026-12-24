@@ -8,7 +8,7 @@ export const NL = 4; // moving lights (the two nearest police cars' red and blue
 export const MIRROR_Y = .19; // height of the road surface, the plane the city is mirrored in
 export const NOMIRROR = 1; // layer for things that lie on that plane or shouldn't be mirrored
 export const U = { // uniforms shared by every material, so one update reaches them all
-  uTime: { value: 0 }, uNoise: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: .001 },
+  uTime: { value: 0 }, uBolt: { value: 0 }, uSee: { value: new THREE.Vector4(0, 0, 0, 1e9) }, uNoise: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uPx: { value: .001 },
   uLamp: { value: null }, uLampBox: { value: new THREE.Vector3(0, 0, 1) },
   uPL: { value: Array.from({ length: NL }, () => new THREE.Vector4(0, -999, 0, 1)) }, uPC: { value: Array.from({ length: NL }, () => new THREE.Color(0, 0, 0)) },
   uHeadP: { value: new THREE.Vector3() }, uHeadD: { value: new THREE.Vector3(1, 0, 0) }, uHeadC: { value: new THREE.Color(0, 0, 0) },
@@ -42,6 +42,15 @@ export const LIGHT = /* glsl */`
     float k = smoothstep(.5, .4, max(e.x, e.y));
     return k <= 0. ? vec3(0.) : texture2D(uLamp, q + .5).rgb * k * exp(-max(p.y - 7., 0.) * .22);
   }
+  // whatever comes between the camera and you is left out, dot by dot (uSee: your middle, and how much to keep round you)
+  uniform vec4 uSee;
+  bool inTheWay(vec3 p) {
+    if (uSee.w > 1e6) return false;
+    vec3 a = uSee.xyz - cameraPosition, q = p - cameraPosition; float D = length(a) + .001, t = dot(q, a) / D;
+    if (t < -1.5 || t > D - uSee.w) return false;
+    float r = length(q - a * (t / D)), k = max(1. - smoothstep(.7, 1.5, r), 1. - smoothstep(1., 2., length(q)));
+    return k > 0. && k * smoothstep(0., .5, D - uSee.w - t) > fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))));
+  }
   // police lights and the player's headlights
   vec3 movingLight(vec3 p, vec3 n) {
     vec3 l = vec3(0.);
@@ -56,7 +65,7 @@ export const LIGHT = /* glsl */`
     float m = (1. - exp(-dist * .0042)) * exp(-max(y, 0.) * .075); // spray and lamplight hanging over the road
     return mix(mix(c, vec3(.108, .122, .144), m * .62), uFogC, f);
   }`;
-export const lightUniforms = (extra = {}) => ({ uTime: U.uTime, uNoise: U.uNoise, uRes: U.uRes, uPx: U.uPx, uLamp: U.uLamp, uLampBox: U.uLampBox, uPL: U.uPL, uPC: U.uPC, uHeadP: U.uHeadP, uHeadD: U.uHeadD, uHeadC: U.uHeadC, uFogC: U.uFogC, uFogD: U.uFogD, uSkyA: U.uSkyA, uSkyB: U.uSkyB, ...extra });
+export const lightUniforms = (extra = {}) => ({ uTime: U.uTime, uSee: U.uSee, uNoise: U.uNoise, uRes: U.uRes, uPx: U.uPx, uLamp: U.uLamp, uLampBox: U.uLampBox, uPL: U.uPL, uPC: U.uPC, uHeadP: U.uHeadP, uHeadD: U.uHeadD, uHeadC: U.uHeadC, uFogC: U.uFogC, uFogD: U.uFogD, uSkyA: U.uSkyA, uSkyB: U.uSkyB, ...extra });
 
 // gives a three.js material (cars, people, trees) the same lamps, police lights and haze; `more` can patch the shader further
 export function lit(mat, more, wrap = .45) {
@@ -73,6 +82,7 @@ export function lit(mat, more, wrap = .45) {
           reflectedLight.directDiffuse += material.diffuseContribution * (lp + movingLight(vWP, nW) * .8);
           vec3 hv = normalize(normalize(cameraPosition - vWP) + vec3(0., 1., 0.)); // lamps glint off smooth upward curves
           reflectedLight.directSpecular += (lampAt(vWP) + movingLight(vWP, nW) * 1.5) * material.specularColorBlended * pow(max(dot(nW, hv), 0.), mix(260., 8., material.roughness)) * (1. - material.roughness) * 6.; }`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (inTheWay(vWP)) discard;')
       .replace('#include <opaque_fragment>', '#include <opaque_fragment>\ngl_FragColor.rgb = fogged(gl_FragColor.rgb, length(cameraPosition - vWP), vWP.y);');
     if (more) more(sh);
   };
@@ -112,18 +122,18 @@ export function wetMaterial(kind, order = 0) {
           #endif
         #elif KIND == 1
           vec2 g = abs(fract(p * 1.6667) - .5), tl = floor(p * 1.6667); float jt = smoothstep(.47, .495, max(g.x, g.y)) * near;
-          alb = vec3(.125, .118, .110) * (.72 + n1.g * .45 + (h21(tl) - .5) * .14 * near) * (1. - .5 * jt); wet = .42 + .4 * n1.a; pud *= .8;
+          alb = vec3(.165, .155, .142) * (.72 + n1.g * .45 + (h21(tl) - .5) * .14 * near) * (1. - .5 * jt); wet = .42 + .4 * n1.a; pud *= .8;
         #elif KIND == 2
           vec2 g = abs(fract(p * .8333) - .5), tl = floor(p * .8333); float jt = smoothstep(.482, .497, max(g.x, g.y)) * smoothstep(60., 12., dist);
           alb = vec3(.150, .142, .135) * (.7 + n1.g * .4 + (h21(tl) - .5) * .18) * (1. - .55 * jt); wet = .72 + .28 * n1.a;
         #elif KIND == 3
           float bl = texture2D(uNoise, p * vec2(3.1, 2.3)).r;
-          alb = mix(vec3(.026, .037, .019), vec3(.048, .060, .031), n1.g) * (.35 + bl * .8 + n0.b * .5 * near); wet = .10; pud *= .25;
+          alb = mix(vec3(.040, .062, .026), vec3(.074, .100, .044), n1.g) * (.45 + bl * .75 + n0.b * .5 * near); wet = .10; pud *= .25;
         #else
-          float turf = smoothstep(.30, .42, n2.a + (n1.r - .5) * .2), bl = texture2D(uNoise, p * vec2(3.1, 2.3)).r; // mown verges and worn concrete
-          alb = mix(vec3(.088, .085, .080) * (.7 + n1.g * .4 + n0.r * .25), mix(vec3(.026, .037, .019), vec3(.048, .060, .031), n1.g) * (.35 + bl * .8 + n0.b * .5 * near), turf); wet = .34; pud *= .5;
+          float turf = smoothstep(.14, .34, n2.a + (n1.r - .5) * .12), bl = texture2D(uNoise, p * vec2(3.1, 2.3)).r; // mown verges and worn concrete
+          alb = mix(vec3(.088, .085, .080) * (.7 + n1.g * .4 + n0.r * .25), mix(vec3(.040, .062, .026), vec3(.074, .100, .044), n1.g) * (.45 + bl * .75 + n0.b * .5 * near), turf); wet = .34; pud *= .5;
         #endif
-        vec3 lamp = lampAt(vWP), E = uSkyA * .9 + lamp * 1.25 + movingLight(vWP, vec3(0., 1., 0.));
+        vec3 lamp = lampAt(vWP), E = uSkyA * 1.12 + lamp * 1.35 + movingLight(vWP, vec3(0., 1., 0.));
         vec3 c = alb * mix(1., .62, wet) * E;
         // the mirrored city: crisp in puddles, smeared into long streaks on wet tarmac
         float F = .022 + .978 * pow(1. - nv, 5.);

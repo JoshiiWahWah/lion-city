@@ -11,7 +11,11 @@ the road to it (latitude 1.3085 to 1.325, longitude 103.757 to 103.826) and the 
 (latitude 1.329 to 1.381, longitude 103.888 to 103.927). The inside of the air base is not taken from the map: the
 game draws an invented one, with only the outline and the runway's line taken from OpenStreetMap.
 
-It is available under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
+`street.json` is a third database derived from the same extract, made on 24 December 2026. It holds street furniture and
+small places: traffic lights, bus stops, benches, playgrounds, single trees, ERP gantries and car park lanes, for the
+same areas as the two files above.
+
+They are available under the Open Database License (ODbL) 1.0: https://opendatacommons.org/licenses/odbl/1-0/
 
 You may copy, share, adapt and use these files, including commercially, as long as you credit
 "© OpenStreetMap contributors" and share any database you derive from it under the ODbL too.
@@ -28,6 +32,10 @@ and for the outskirts:
     python -E -P tools/osm_to_city.py wide.json west.json 1.3085 103.757 1.325 103.826 --origin 1.304 103.86
     python -E -P tools/osm_to_city.py wide.json east.json 1.342 103.888 1.381 103.927 1.329 103.894 1.342 103.912 --origin 1.304 103.86
     python -E -P tools/join_outskirts.py 3d/data/lion-city.json west.json east.json 3d/data/outskirts.json
+
+and for the street furniture (`big.json` is a cut of the whole area made with `tools/pbf_to_overpass.py`):
+
+    python -I tools/street_things.py Singapore.osm.pbf big.json 3d/data/lion-city.json 3d/data/outskirts.json 3d/data/street.json
 
 `tools/overpass-lion-city.txt` is the equivalent Overpass API query, for anyone with access to an Overpass server.
 

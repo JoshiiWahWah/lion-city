@@ -37,12 +37,12 @@ export function plantTrees(root, trees, byChunk, smooth) { // trees: [x, z]; ret
     w = modelMatrix * w; vWP = w.xyz; vN = normalize(mat3(instanceMatrix) * normal); vU = uv; gl_Position = projectionMatrix * viewMatrix * w; }`;
   const leaf = new THREE.ShaderMaterial({ side: THREE.DoubleSide, alphaToCoverage: smooth, uniforms: lightUniforms({ map: { value: leafTexture() } }), vertexShader: vs,
     fragmentShader: `varying vec3 vWP, vN; varying vec2 vU; varying float vT; uniform sampler2D map; ${LIGHT}
-      void main() { vec4 t = texture2D(map, vU); ${smooth ? 'float a = (t.a - .42) / max(fwidth(t.a), .001) + .5; if (a < .05) discard;' : 'float a = 1.; if (t.a < .42) discard;'}
+      void main() { if (inTheWay(vWP)) discard; vec4 t = texture2D(map, vU); ${smooth ? 'float a = (t.a - .42) / max(fwidth(t.a), .001) + .5; if (a < .05) discard;' : 'float a = 1.; if (t.a < .42) discard;'}
         vec3 n = normalize(vN), alb = mix(vec3(.015, .024, .010), vec3(.027, .034, .012), vT) * (.35 + t.r * 1.1), lp = lampAt(vWP);
         vec3 c = alb * (mix(uSkyB * .5, uSkyA * 1.05, smoothstep(-.35, 1., n.y)) + lp * 1.7 * (1. - .62 * max(n.y, 0.)) + movingLight(vWP, n) * 1.2);
         gl_FragColor = vec4(fogged(c, length(cameraPosition - vWP), vWP.y), a); }` });
   const bark = new THREE.ShaderMaterial({ uniforms: lightUniforms(), vertexShader: vs,
-    fragmentShader: `varying vec3 vWP, vN; ${LIGHT} void main() { vec3 n = normalize(vN), alb = vec3(.037, .035, .032) * (.5 + texture2D(uNoise, vec2((vWP.x + vWP.z) * 1.6, vWP.y * .35)).r);
+    fragmentShader: `varying vec3 vWP, vN; ${LIGHT} void main() { if (inTheWay(vWP)) discard; vec3 n = normalize(vN), alb = vec3(.037, .035, .032) * (.5 + texture2D(uNoise, vec2((vWP.x + vWP.z) * 1.6, vWP.y * .35)).r);
       gl_FragColor = vec4(fogged(alb * (mix(uSkyB, uSkyA, n.y * .4 + .35) + lampAt(vWP) * .8 + movingLight(vWP, n) * 1.3), length(cameraPosition - vWP), vWP.y), 1.); }` });
   const G = { near: [wood(true), crown(64, 2.7)], far: [wood(false), crown(10, 6.2)] }, B = [], M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), SZ = 200;
   for (const list of byChunk(trees, t => t, SZ)) {

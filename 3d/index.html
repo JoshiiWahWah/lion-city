@@ -28,6 +28,22 @@ h1 span{color:var(--sun)}
 .tkeys{display:none;margin-top:18px;font-size:14px;opacity:.9}
 .tkeys b{color:var(--sun)}
 @media (pointer:coarse){.keys{display:none}.tkeys{display:block}}
+#title{padding:clamp(16px,5vw,64px);background:linear-gradient(68deg,rgba(9,8,16,.90) 0%,rgba(9,8,16,.55) 34%,rgba(9,8,16,0) 66%)}
+#title .card{margin:auto auto 0 0;text-align:left;width:min(600px,92vw)}
+#title h1{font-size:clamp(56px,11vw,124px);text-shadow:0 5px 0 var(--red),0 14px 40px rgba(0,0,0,.5)}
+#title .lede{font-size:18px;line-height:1.45;opacity:.95;margin:22px 0 24px;max-width:46ch}
+#title .links{justify-content:flex-start}
+#title .btn{padding:16px 54px}
+#where{margin-left:16px;font-weight:700;opacity:.9}
+@media (max-height:480px){#title{padding:14px max(40px,env(safe-area-inset-left))}#title h1{font-size:62px}#title .lede{font-size:15px;margin:14px 0;max-width:40ch}#title .btn{padding:8px 40px;font-size:24px}#title .links{margin-top:12px}#ctl h2{font-size:28px}#ctl .btn{margin-top:12px;padding:6px 32px}}
+#ctl{z-index:8;background:rgba(10,8,18,.88)}
+#ctl h2{font:40px/1 Anton,Impact,sans-serif;margin:0;letter-spacing:.5px}
+#ctl .btn{margin-top:22px;padding:10px 36px;font-size:22px}
+#coach{position:absolute;left:50%;bottom:136px;transform:translateX(-50%);background:rgba(255,244,234,.95);color:#1a1226;font-weight:700;font-size:16px;line-height:1.5;padding:9px 16px;border-radius:12px;max-width:min(560px,88vw);text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+#coach[hidden]{display:none}
+@media (pointer:coarse){#coach{font-size:14px;padding:6px 12px;bottom:200px;max-width:min(400px,80vw)}}
+@media (pointer:coarse) and (orientation:landscape){#coach{bottom:96px;max-width:42vw}}
+#coach kbd{display:inline-block;min-width:26px;padding:0 7px;margin:0 2px;border-radius:6px;background:#1a1226;color:#ffb347;font:800 14px/24px Figtree,sans-serif;text-align:center}
 .links{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
 .note{font-size:13px;opacity:.6;margin-top:14px}
 #load{align-items:center;justify-content:center;flex-direction:column;background:var(--bg)}
@@ -113,6 +129,15 @@ h1 span{color:var(--sun)}
 #achs{font-size:14px;opacity:.85;margin:0}
 #lookzone{position:absolute;right:0;top:0;width:52%;height:100%;touch-action:none;pointer-events:none}
 #touch.foot #lookzone{pointer-events:auto}
+#tTune{top:116px;right:194px;width:44px;height:44px;border-radius:10px;font-size:18px}
+#tJump{right:118px;bottom:112px;width:64px;height:64px;font-size:13px}
+#touch:not(.foot) #tJump,#touch.foot #tTune{display:none}
+#tuned{left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 14px;white-space:nowrap;border-color:rgba(255,178,71,.5)}
+#tuned[hidden]{display:none}
+@media (pointer:coarse) and (orientation:portrait){#tuned{left:12px;bottom:300px;transform:none}}
+#tuned i{font:26px/1 Figtree,sans-serif;color:var(--sun)}
+#tuned b{display:block;font:19px/1.1 Anton,Impact,sans-serif;letter-spacing:.4px}
+#tuned small{display:block;font-size:12.5px;opacity:.8;font-weight:600}
 #tFire{right:24px;bottom:122px;width:84px;height:84px;background:var(--red);color:#fff}
 #tAim{right:118px;bottom:34px;width:64px;height:64px}
 #touch:not(.foot) #tFire,#touch:not(.foot) #tAim{display:none}
@@ -137,13 +162,19 @@ h1 span{color:var(--sun)}
 #dlgB{grid-column:2;justify-self:end;padding:8px 26px;font-size:20px}
 #map{position:fixed;inset:0;background:rgba(10,8,16,.94);z-index:7}
 #map[hidden]{display:none}
-#bigmap{width:100%;height:100%;display:block}
-.maptip{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);font-weight:700;font-size:14px;opacity:.8;white-space:nowrap}
+#bigmap{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#mapX{position:absolute;right:12px;top:12px;width:44px;height:44px;padding:0;font-size:18px}
+#nav{position:absolute;right:12px;top:190px;width:170px;display:flex;align-items:center;gap:9px;padding:7px 10px;pointer-events:none}
+#nav[hidden]{display:none}
+#nav svg{width:26px;height:26px;flex:none;fill:#d58bff}
+#nav b{display:block;font:20px/1 Anton,Impact,sans-serif;letter-spacing:.4px}
+#nav small{display:block;font-size:12px;line-height:1.2;font-weight:600;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:112px}
+.maptip{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);font-weight:700;font-size:14px;background:rgba(13,12,19,.86);border-radius:9px;padding:6px 12px;max-width:94vw;text-align:center;pointer-events:none}
 @media (pointer:coarse){#mini{pointer-events:auto}#info{left:12px;top:240px;transform:none;width:44vw;align-items:flex-start;text-align:left}#feed{align-items:flex-start}#dlgI{width:72px;height:72px}#dlgT{font-size:15px}}
 @media (pointer:coarse) and (orientation:landscape){#info{left:50%;top:8px;transform:translateX(-50%);width:min(44vw,360px);align-items:center;text-align:center}#feed{align-items:center}#obj{font-size:13px;padding:5px 10px}#feed div{font-size:12px}#banner{width:46vw}#banner small{font-size:14px}}
 @media (pointer:coarse){#spdp{right:auto;left:12px;bottom:auto;top:118px;padding:6px 10px}#spd{font-size:30px}#loc{top:186px;left:12px;bottom:auto;transform:none;text-align:left;max-width:44vw;padding:4px 8px}}
 @media (max-width:700px),(max-height:500px){
-  #mini{width:118px;height:118px}#tPause,#tCam{right:140px}#tl{min-width:0}#cash{font-size:20px}#stars{font-size:15px}
+  #mini{width:118px;height:118px}#nav{top:136px;width:118px;padding:5px 7px;gap:6px}#nav small{max-width:72px;font-size:11px}#nav b{font-size:16px}#nav svg{width:20px;height:20px}#tPause,#tCam,#tTune{right:140px}#tl{min-width:0}#cash{font-size:20px}#stars{font-size:15px}
   #area{font-size:15px}#road{font-size:11px}#race{top:auto;bottom:62px;font-size:17px}
 }
 </style>
@@ -155,9 +186,12 @@ h1 span{color:var(--sun)}
   <div class="panel" id="tl"><div id="cash">$0</div><div id="stars" aria-label="police heat">☆☆☆☆☆</div><div id="hpbar"><div id="hp"></div></div><div id="sus" hidden>Suspicion<i></i></div></div>
   <div class="panel" id="loc"><div id="area"></div><div id="road"></div></div>
   <canvas id="mini" width="180" height="180" aria-label="minimap"></canvas>
+  <div class="panel" id="tuned" role="status" hidden><i>♪</i><div><b></b><small></small></div></div>
+  <div class="panel" id="nav" aria-label="directions" hidden><svg viewBox="0 0 24 24"><path d="M12 2 20 12h-5v10H9V12H4z"/></svg><div><b></b><small></small></div></div>
   <div class="panel" id="spdp"><span id="spd">0</span><small>km/h</small></div>
   <div id="race" hidden></div>
   <div id="banner" hidden></div>
+  <div id="coach" role="status" hidden></div>
   <button id="hint" hidden></button>
   <button class="panel" id="arm" aria-label="weapon: press to change" hidden></button>
   <div id="cross" hidden></div>
@@ -167,7 +201,7 @@ h1 span{color:var(--sun)}
 </div>
 <div id="dlg" hidden><div class="dcard" role="dialog" aria-labelledby="dlgN"><img id="dlgI" alt="" width="96" height="96"><div><b id="dlgN"></b><p id="dlgT"></p></div><button class="btn" id="dlgB">Next</button></div></div>
 <div id="panel" hidden><div class="pcard" role="dialog" aria-labelledby="panelT"><h2 id="panelT"></h2><p id="panelS"></p><div id="panelL"></div><p id="panelF"></p><button class="btn" id="panelX">Close</button></div></div>
-<div id="map" hidden><canvas id="bigmap" aria-label="map of the city"></canvas><div class="maptip"></div></div>
+<div id="map" hidden><canvas id="bigmap" aria-label="map of the city"></canvas><div class="maptip"></div><button class="ghost" id="mapX" aria-label="close the map">✕</button></div>
 <div id="touch" hidden>
   <div id="lookzone"></div>
   <div id="steerzone"></div><div id="steerknob"><i></i></div>
@@ -176,6 +210,8 @@ h1 span{color:var(--sun)}
   <button class="tb" id="tDrift" aria-label="handbrake">DRIFT</button>
   <button class="tb" id="tPause" aria-label="pause">II</button>
   <button class="tb" id="tCam" aria-label="change camera">CAM</button>
+  <button class="tb" id="tTune" aria-label="next radio station">♪</button>
+  <button class="tb" id="tJump" aria-label="jump">JUMP</button>
   <button class="tb" id="tFire" aria-label="fire or hit">FIRE</button>
   <button class="tb" id="tAim" aria-label="aim">AIM</button>
   <button class="tb" id="tDoor" aria-label="get out of or into a car">GET OUT</button>
@@ -188,9 +224,14 @@ h1 span{color:var(--sun)}
 <div class="over" id="title" hidden>
   <div class="card">
     <h1>LION CITY <span>3D</span></h1>
-    <div class="sub">Toa Payoh to Marina Bay · real streets at 1:1 scale</div>
-    <p class="lede">About 7.5 × 8.4 km of central Singapore, from Toa Payoh down to Marina Bay, built from OpenStreetMap, at blue hour in the rain. Play story mode Act 1 at the real places: Ah Ma's block in Toa Payoh, Cousin Wing's salons on Geylang Road and Orchard Road, Bugis MRT and Marina Bay. Or run jobs, race the bay, trade contraband, ride a motorbike, steal a jet from the Paya Lebar air base, look for something hidden in Clementi, and shake off the police. Letters on the map (Tab) show where everything is. Your progress saves in this browser.</p>
-    <button class="btn" id="go">DRIVE</button>
+    <p class="lede">Your cousin is hiding from half the police in Asia, and Ah&nbsp;Ma wants a word. Real Singapore streets, at their real size, on a rainy evening.</p>
+    <button class="btn" id="go">DRIVE</button><span id="where"></span>
+    <div class="links"><button class="ghost" id="ctlT">Controls</button><a class="ghost" href="../index.html">Play the 2D game</a></div>
+  </div>
+</div>
+<div class="over" id="ctl" hidden>
+  <div class="card" role="dialog" aria-label="controls">
+    <h2>CONTROLS</h2>
     <div class="keys">
       <div><b>W / ↑</b> accelerate</div>
       <div><b>S / ↓</b> brake, reverse</div>
@@ -198,7 +239,9 @@ h1 span{color:var(--sun)}
       <div><b>Space</b> handbrake drift</div>
       <div><b>F</b> get out, get in</div>
       <div><b>Shift</b> sprint on foot</div>
+      <div><b>Space</b> jump, on foot</div>
       <div><b>C</b> camera</div>
+      <div><b>N</b> next radio station</div>
       <div><b>R</b> back on the road</div>
       <div><b>H</b> horn</div>
       <div><b>M</b> mute</div>
@@ -211,9 +254,9 @@ h1 span{color:var(--sun)}
       <div><b>Z / right-click</b> aim</div>
       <div><b>Q E, 1–9</b> change weapon</div>
     </div>
-    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. Tap the <b>minimap</b> for the full map; <b>LiftLah</b> is in the pause menu. On foot, <b>FIRE</b> and <b>AIM</b> use your weapon and dragging on the right looks around. In a jet, the left thumb steers: pull down to climb, push up to dive. Turn your phone sideways for the best view.</div>
-    <div class="links"><a class="ghost" href="../index.html">← Play the full 2D game</a></div>
-    <div class="note">Graphics quality is set for this device; switch it in the pause menu. Story progress, best time and cash save in this browser only.</div>
+    <div class="tkeys"><b>Left thumb</b>: slide left or right to steer. <b>Right</b>: GAS, BRAKE (hold to reverse) and DRIFT. <b>GET OUT</b> to walk: the left thumb becomes a stick (push to the edge to sprint), and <b>GET IN</b> takes the nearest car. <b>JUMP</b> also vaults over parked cars. Tap the <b>minimap</b> for the full map, and tap a place on it for directions; <b>♪</b> changes the radio; <b>LiftLah</b> is in the pause menu. On foot, <b>FIRE</b> and <b>AIM</b> use your weapon and dragging on the right looks around. In a jet, the left thumb steers: pull down to climb, push up to dive. Turn your phone sideways for the best view.</div>
+    <button class="btn" id="ctlX">OK</button>
+    <div class="note">Your progress saves in this browser. Graphics quality is in the pause menu.</div>
   </div>
 </div>
 <div class="over" id="pause" hidden>
@@ -222,9 +265,11 @@ h1 span{color:var(--sun)}
     <div class="col">
       <button class="btn" id="resume">RESUME</button>
       <button class="ghost" id="mapBtn">Map</button>
+      <button class="ghost" id="ctlP">Controls</button>
       <button class="ghost" id="gigBtn"></button>
       <button class="ghost" id="qual"></button>
       <button class="ghost" id="snd"></button>
+      <button class="ghost" id="radio"></button>
       <p id="achs"></p>
       <a class="ghost" href="../index.html">Switch to the 2D game</a>
     </div>

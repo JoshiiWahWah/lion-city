@@ -91,11 +91,13 @@ export function groundY(C, net, x, z) {
   if (r) return .18 + Math.max(0, C.edges[r.e].l) * .012;
   const p = net.onPath(x, z);
   if (p) return p.br ? .17 : .09;
+  if (C.lotAt && (C.lotAt(x, z) || C.padAt(x, z))) return .10;
   return C.inGreen(x, z) ? .06 : 0;
 }
 
 // a car's footprint in its own frame: half length and half width
-const HL = 2.35, HW = .97, sizeOf = c => c.spec.box || [HL, HW]; // motorbikes and the jet have their own (box)
+const HL = 2.35, HW = .97;
+export const sizeOf = c => c.spec.box || [HL, HW]; // motorbikes and the jet have their own (box)
 function carLocal(car, x, z) { const dx = x - car.x, dz = z - car.z, c = Math.cos(car.a), s = Math.sin(car.a); return [dx * c + dz * s, -dx * s + dz * c]; }
 
 // ------------------------------------------------------------------ pedestrians
@@ -135,6 +137,10 @@ export class People {
         skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT), pants: pick(PANTS), long: female && rand() < .8, umb: umb ? pick(UMB) : null };
       p.a = Math.atan2(P.pts[p.tv][1] - z, P.pts[p.tv][0] - x);
       const r = rand(), l = Math.hypot(bx - ax, bz - az) || 1, side = P.w / 2 + .9, ox = x - (bz - az) / l * side, oz = z + (bx - ax) / l * side;
+      if (this.stops && rand() < .16) { // someone waiting for a bus
+        const L = this.stops.within(fx, fz, 165).filter(o => o.d > minR * minR && !o.fell && this.list.filter(q => q.stop === o).length < 5), o = L[Math.floor(rand() * L.length)];
+        if (o) { const c = Math.cos(o.a), s = Math.sin(o.a), lx = -2.6 + rand() * 4.6, lz = .05 + rand() * .7, px = o.x + c * lx - s * lz, pz = o.z + s * lx + c * lz, seen = (px - cam.position.x) * cf.x + (pz - cam.position.z) * cf.z > 0; if (!(minR > 20 && seen && Math.hypot(px - cam.position.x, pz - cam.position.z) < 90)) { Object.assign(p, { x: px, z: pz, a0: o.a + Math.PI / 2 + (rand() - .5) * 1.2, state: 'chat', sp: 0, umb: null, timer: 2 + rand() * 5, stay: 30 + rand() * 80, stop: o, pose: rand() < .6 ? 12 : 0 }); p.a = p.a0; this.list.push(p); return p; } }
+      }
       if (r < .07 && !P.br && !this.C.inBuilding(ox, oz) && !this.C.roadAt(ox, oz, .6) && !this.C.inWater(ox, oz)) { // two to four friends standing about, talking
         const n = 2 + Math.floor(rand() * 2.6), a0 = rand() * 6.28;
         for (let i = 0; i < n; i++) { const a = a0 + i / n * 6.283, f2 = rand() < .5; this.list.push({ ...p, x: ox + Math.cos(a) * .55, z: oz + Math.sin(a) * .55, a: a + Math.PI, a0: a + Math.PI, state: 'chat', sp: 0, umb: null, phase: rand() * 6, long: f2 && rand() < .8, skin: pick(SKIN), hair: pick(HAIR), shirt: pick(SHIRT), pants: pick(PANTS), timer: rand() * 5, stay: 25 + rand() * 60 }); }
@@ -324,7 +330,7 @@ export class Walker {
   }
   get speed() { return Math.hypot(this.vx, this.vz); }
   get fwd() { return this.vx * Math.cos(this.a) + this.vz * Math.sin(this.a); }
-  place(x, z, a) { Object.assign(this, { x, z, a, vx: 0, vz: 0, down: 0, fall: 0, chute: 0, splash: false }); if (this.canopy) this.canopy.visible = false; this.unseat(); }
+  place(x, z, a) { Object.assign(this, { x, z, a, vx: 0, vz: 0, down: 0, fall: 0, chute: 0, splash: false, air: null }); if (this.canopy) this.canopy.visible = false; this.unseat(); }
   knock(vx, vz, secs) { this.down = secs; const s = Math.hypot(vx, vz) || 1; this.a = Math.atan2(-vz, -vx); this.vx = vx / s * Math.min(5, s); this.vz = vz / s * Math.min(5, s); }
   // on a motorbike: sit on it, lean with it and wear a helmet
   ride(bike) {
@@ -342,9 +348,19 @@ export class Walker {
     const g = groundY(C, net, this.x, this.z); if (this.y <= g + .05 && !roof) { this.y = g; this.chute = 0; this.canopy.visible = false; this.vx *= .3; this.vz *= .3; if (C.inWater(this.x, this.z) && !net.onPath(this.x, this.z, .2)) this.splash = true; }
     this.phase += dt * 2; this.amp = .1;
   }
+  // jump; with a parked or slow car right in front, go over it instead
+  leap(C, net, cars) {
+    if (this.air || this.down > 0 || this.fall > .1 || this.chute || this.riding) return false; const c = Math.cos(this.a), s = Math.sin(this.a);
+    for (const o of cars) { if (o.alt > 2 || o.speed > 3 || o.spec.tall > 2 || o.jet || Math.hypot(o.x - this.x, o.z - this.z) > 6) continue; const [hl, hw] = sizeOf(o), [lx, lz] = carLocal(o, this.x, this.z), ca = Math.cos(o.a - this.a), sa = -Math.sin(o.a - this.a); let t0 = -9, t1 = 99; // where the line you're facing along enters and leaves the car
+      for (const [p, v, h] of [[lx, ca, hl + .34], [lz, sa, hw + .34]]) { if (Math.abs(v) < 1e-3) { if (Math.abs(p) > h) t1 = -99; continue; } const a = (-h - p) / v, b = (h - p) / v; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+      if (t1 < t0 || t0 > 1.3 || t1 < .4 || t1 > 4.2) continue; const d = t1 + .12, x = this.x + c * d, z = this.z + s * d; if (!C.inPlay(x, z) || C.inBuilding(x, z) || wallContacts(C, x, z, .32, []).length || (C.inWater(x, z) && !net.onPath(x, z, .2)) || C.ray(this.x, this.z, c, s, d) < d - .1 || cars.some(q => { if (q === o || q.alt > 2) return false; const [a, b] = carLocal(q, x, z), [l, w] = sizeOf(q); return Math.abs(a) < l + .3 && Math.abs(b) < w + .3; })) continue;
+      const mid = lx + ca * d / 2; this.air = { over: o, t: 0, T: .42 + d * .13, x: this.x, z: this.z, d, top: Math.abs(mid) > hl * .42 ? .80 : 1.22 }; this.vx = c * 4; this.vz = s * 4; return 'vault'; }
+    this.air = { h: 0, v: 4.5 }; return 'jump';
+  }
   // mx, my: stick or keys (right, forward) relative to the camera's heading; returns the hardest hit by a car
   step(dt, C, net, mx, my, sprint, camYaw, cars) {
-    let hit = 0; if (this.chute) { this.float(dt, C, net, mx, my, camYaw); return 0; }
+    let hit = 0; if (this.chute) { this.float(dt, C, net, mx, my, camYaw); return 0; } this.landed = 0; const up = this.down > 0 ? this.air = null : this.air;
+    if (up && up.over) { up.t = Math.min(1, up.t + dt / up.T); const c = Math.cos(this.a), s = Math.sin(this.a); this.x = up.x + c * up.d * up.t; this.z = up.z + s * up.d * up.t; this.y = groundY(C, net, this.x, this.z) + up.top * Math.sin(Math.PI * up.t) ** .55; if (up.t >= 1) { this.air = null; this.landed = 3; } return 0; }
     if (this.down > 0) {
       this.down -= dt; this.fall = Math.min(1, this.fall + dt * 4);
       const k = Math.exp(-4 * dt); this.vx *= k; this.vz *= k;
@@ -352,7 +368,7 @@ export class Walker {
       this.fall = Math.max(0, this.fall - dt * 2.5);
       const mag = Math.min(1, Math.hypot(mx, my)), want = this.fall > 0 ? 0 : mag < .1 ? 0 : (this.face !== null ? 2.2 : sprint ? 6.4 : 3.3) * Math.max(.45, mag);
       const fx = Math.cos(camYaw), fz = Math.sin(camYaw), dx = fx * my - fz * mx, dz = fz * my + fx * mx, dl = Math.hypot(dx, dz) || 1;
-      const k = 1 - Math.exp(-dt * 10);
+      const k = 1 - Math.exp(-dt * (up ? 1.6 : 10));
       this.vx += (dx / dl * want - this.vx) * k; this.vz += (dz / dl * want - this.vz) * k;
       if (this.face !== null) this.a += wrap(this.face - this.a) * Math.min(1, dt * 18);
       else if (want > 0) this.a += wrap(Math.atan2(dz, dx) - this.a) * Math.min(1, dt * 12);
@@ -360,6 +376,7 @@ export class Walker {
     const nx = this.x + this.vx * dt, nz = this.z + this.vz * dt;
     if (!(C.inWater(nx, nz) && !net.onPath(nx, nz, .2)) && C.inPlay(nx, nz)) { this.x = nx; this.z = nz; } else { this.vx = this.vz = 0; }
     for (const q of wallContacts(C, this.x, this.z, .32, [])) { this.x += q.nx * q.pen; this.z += q.nz * q.pen; }
+    if (C.posts) for (const p of C.postsNear(this.x, this.z)) { const dx = this.x - p.x, dz = this.z - p.z, d = Math.hypot(dx, dz), r = Math.min(p.r, .34) + .28; if (d < r && d > 1e-4) { this.x += dx / d * (r - d); this.z += dz / d * (r - d); } } // trees, posts, benches
     // cars are solid; a moving one knocks you down
     for (const c of cars) {
       if (Math.abs(c.x - this.x) > 8 || Math.abs(c.z - this.z) > 8) continue;
@@ -374,12 +391,12 @@ export class Walker {
         const sd = Math.sign(lz) || 1; hit = Math.max(hit, rs); this.knock(c.vx * .5 - sa * sd * 4, c.vz * .5 + ca * sd * 4, 1.4); c.vx *= .8; c.vz *= .8;
       }
     }
-    this.phase += this.speed * dt * 6.2832 / (1.3 + .25 * this.speed); this.amp += (strideOf(this.speed) - this.amp) * Math.min(1, dt * 10);
-    this.y = groundY(C, net, this.x, this.z);
+    if (up) { up.v -= 11 * dt; up.h += up.v * dt; if (up.h <= 0) { this.landed = -up.v; this.air = null; } } else this.phase += this.speed * dt * 6.2832 / (1.3 + .25 * this.speed); this.amp += (strideOf(this.speed) - this.amp) * Math.min(1, dt * 10);
+    this.y = groundY(C, net, this.x, this.z) + (this.air ? this.air.h : 0);
     return hit;
   }
   sync() {
-    const g = this.g; g.pose.set(this.phase, this.amp, runOf(this.speed) * (this.pose >= 2 && this.pose < 6 ? .4 : 1), this.down > 0 ? 0 : this.pose);
-    g.root.position.set(this.x, this.y, this.z); g.root.rotation.y = -this.a; g.body.rotation.z = this.fall * Math.PI / 2; g.body.position.y = this.fall * .13;
+    const g = this.g; g.pose.set(this.phase, this.amp, runOf(this.speed) * (this.pose >= 2 && this.pose < 6 ? .4 : 1), this.down > 0 ? 0 : this.air ? 13 : this.pose);
+    g.root.position.set(this.x, this.y, this.z); g.root.rotation.y = -this.a; g.body.rotation.z = this.fall * Math.PI / 2; g.body.rotation.x = this.air && this.air.over ? -.5 * Math.sin(Math.PI * this.air.t) : 0; g.body.position.y = this.fall * .13;
   }
 }

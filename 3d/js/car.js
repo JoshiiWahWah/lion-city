@@ -24,12 +24,14 @@ const SPECS = {
   sports: { accel: 11, top: 64, brake: 22, grip: 9, steer: .55, mass: 1.2, len: 2.25, r: 1.05, you: { accel: 12.5, top: 64, brake: 18, lat: 21, lock: .58 } },
   sedan: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0, you: { accel: 8.5, top: 56, brake: 16, lat: 17.5, lock: .58 } },
   taxi: { accel: 7, top: 46, brake: 18, grip: 8, steer: .55, mass: 1.3, len: 2.25, r: 1.0, you: { accel: 8.5, top: 56, brake: 16, lat: 17.5, lock: .58 } },
-  van: { accel: 5.5, top: 38, brake: 15, grip: 7, steer: .5, mass: 2, len: 2.35, r: 1.08, you: { accel: 6.5, top: 48, brake: 14, lat: 14.5, lock: .55 } },
+  van: { accel: 5.5, top: 38, brake: 15, grip: 7, steer: .5, mass: 2, len: 2.35, r: 1.08, tall: 2.1, you: { accel: 6.5, top: 48, brake: 14, lat: 14.5, lock: .55 } },
   police: { accel: 10.5, top: 60, brake: 22, grip: 9.5, steer: .58, mass: 1.5, len: 2.25, r: 1.05, you: { accel: 12, top: 62, brake: 18, lat: 20, lock: .58 } },
   // box: half length and half width, tall: height, seats, reach: how close you must be to get in (along, beside)
   bike: { accel: 9, top: 50, brake: 18, grip: 9, steer: .6, mass: .35, len: 1.1, r: .45, box: [1.05, .4], tall: 1.5, seats: 1, reach: [1.9, 1.8], you: { accel: 14, top: 62, brake: 17, lat: 19, lock: .62 } },
+  bus: { accel: 3.4, top: 30, brake: 9, grip: 9, steer: .5, mass: 9, len: 5.8, r: 1.22, box: [5.86, 1.26], tall: 3.6, reach: [6.8, 2.9], discs: [-4.7, -2.35, 0, 2.35, 4.7], half: 5.9, you: { accel: 4.6, top: 34, brake: 11, lat: 10.5, lock: .46 } },
   jet: { mass: 14, len: 6.4, r: 1.7, box: [7.6, 1.5], tall: 3.2, seats: 1, reach: [8, 5.6] }, // flies by jet.js
 };
+for (const k in SPECS) { const S = SPECS[k]; S.discs = S.discs || [S.len * .55, 0, -S.len * .55]; S.ends = S.half ? S.discs : [S.len * .55, -S.len * .55]; S.half = S.half || S.len; } // the circles that touch walls, and other cars
 const contacts = [];
 
 export class Car {
@@ -80,7 +82,12 @@ export class Car {
     for (let k = 0; k < n; k++) {
       this.x += this.vx * h; this.z += this.vz * h;
       const cc = Math.cos(this.a), ss = Math.sin(this.a);
-      for (const o of [S.len * .55, 0, -S.len * .55]) {
+      for (const o of S.discs) {
+        if (this.human && C.posts) for (const p of C.postsNear(this.x + cc * o, this.z + ss * o)) { // trees stop you; lamp posts, signs and benches go down
+          const px = this.x + cc * o - p.x, pz = this.z + ss * o - p.z, d = Math.hypot(px, pz), R = S.r + p.r; if (d >= R || d < 1e-4) continue;
+          if (p.weak && this.speed > 3) { C.knock(p, this); const k = Math.max(.5, 1 - p.weak * 1.3 / S.mass); this.vx *= k; this.vz *= k; if (p.tall) this.hp -= Math.min(3, this.speed * .08); continue; }
+          const nx = px / d, nz = pz / d, vn = this.vx * nx + this.vz * nz; this.x += nx * (R - d); this.z += nz * (R - d); if (vn < 0) { this.vx -= 1.2 * vn * nx; this.vz -= 1.2 * vn * nz; hit = Math.max(hit, -vn); this.w += Math.max(-2, Math.min(2, -vn * o * (nz * cc - nx * ss) * .5)); }
+        }
         for (const q of wallContacts(C, this.x + cc * o, this.z + ss * o, S.r, contacts)) {
           this.x += q.nx * q.pen; this.z += q.nz * q.pen;
           const vn = this.vx * q.nx + this.vz * q.nz;
@@ -103,7 +110,7 @@ export function collideCars(A, B) {
   const far = A.spec.len + B.spec.len + 3; if (Math.abs(A.x - B.x) > far || Math.abs(A.z - B.z) > far || A.alt > 2 || B.alt > 2) return 0;
   const R = A.spec.r + B.spec.r, ca = Math.cos(A.a), sa = Math.sin(A.a), cb = Math.cos(B.a), sb = Math.sin(B.a);
   let best = 0;
-  for (const oa of [A.spec.len * .55, -A.spec.len * .55]) for (const ob of [B.spec.len * .55, -B.spec.len * .55]) {
+  for (const oa of A.spec.ends) for (const ob of B.spec.ends) {
     const dx = (B.x + cb * ob) - (A.x + ca * oa), dz = (B.z + sb * ob) - (A.z + sa * oa), d = Math.hypot(dx, dz);
     if (d >= R || d < 1e-4) continue;
     const nx = dx / d, nz = dz / d, pen = R - d, ka = B.spec.mass / (A.spec.mass + B.spec.mass), kb = 1 - ka;

@@ -437,7 +437,7 @@ export function buildCityMeshes(C, scene, q) {
   const blocks = buildBlocks(C, root, byChunk, rand);
 
   // street lamps along the roads: a tapering pole, a curved arm and a small bright head
-  const lamps = [], lights = [];
+  const lamps = [], lights = []; C.lamps = [];
   C.edges.forEach((e, ei) => {
     if (e.k > 5 && e.k !== 7) return;
     const step = e.k <= 2 ? 30 : 36, sides = e.w >= 10 ? [1, -1] : [1], warm = e.k <= 2 ? [1.75, 1.18, .66] : [1.6, .98, .46];
@@ -455,7 +455,7 @@ export function buildCityMeshes(C, scene, q) {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), Y = new THREE.Vector3(0, 1, 0), P3 = new THREE.Vector3();
   for (const list of byChunk(lamps, it => it, 400)) {
     const pole = inst(poleGeo, poleMat, list.length), head = inst(headGeo, headMat, list.length);
-    list.forEach(([x, z, a], i) => { M.compose(P3.set(x, 0, z), Q.setFromAxisAngle(Y, -a), S1); pole.setMatrixAt(i, M); head.setMatrixAt(i, M); });
+    list.forEach(([x, z, a], i) => { M.compose(P3.set(x, 0, z), Q.setFromAxisAngle(Y, -a), S1); pole.setMatrixAt(i, M); head.setMatrixAt(i, M); C.lamps.push({ x, z, a, i, batch: [pole, head] }); });
     pole.computeBoundingSphere(); head.computeBoundingSphere(); root.add(pole, head); const o = mid(list[0], 400); upTo(pole, ...o, 750); upTo(head, ...o, 2300);
   }
 
@@ -487,10 +487,10 @@ export function buildCityMeshes(C, scene, q) {
     }
   });
   const thin = (list, n) => list.length <= n ? list : list.filter(() => rand() < n / list.length);
-  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * 3), ...(C.fireflyTrees || [])];
+  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * 3), ...(C.fireflyTrees || [])]; for (const [x, z] of C.single || []) if (!C.inBuilding(x, z) && !C.roadAt(x, z, 1.2) && !C.inWater(x, z)) trees.push([x, z]); C.trees = trees; /* single: trees mapped one by one */
   const swapTrees = plantTrees(root, trees, byChunk, q.samples > 0), updateTrees = cam => { swapTrees(cam); for (const [m, x, z, far] of limited) m.visible = Math.hypot(cam.x - x, cam.z - z) < far; };
 
-  return { root, lights: lights.concat(blocks.spill), updateTrees, beaconMat: blocks.beaconMat, counts: { buildings: C.buildings.length, chunks: blocks.chunks, signs: blocks.signs, lamps: lamps.length, trees: trees.length, bollards: bollards.length, beacons: blocks.beacons } };
+  return { root, lights: lights.concat(blocks.spill), updateTrees, lampParts: { geo: poleGeo, mat: poleMat }, beaconMat: blocks.beaconMat, counts: { buildings: C.buildings.length, chunks: blocks.chunks, signs: blocks.signs, lamps: lamps.length, trees: trees.length, bollards: bollards.length, beacons: blocks.beacons } };
 }
 
 export function waterShapesGeometry(C) {

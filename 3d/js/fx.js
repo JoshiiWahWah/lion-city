@@ -17,10 +17,10 @@ const SKY = /* glsl */`
 
 function skyDome() {
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { uNoise: U.uNoise, uFogC: U.uFogC },
+    side: THREE.BackSide, depthWrite: false, uniforms: { uNoise: U.uNoise, uFogC: U.uFogC, uBolt: U.uBolt },
     vertexShader: 'varying vec3 vD; void main() { vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.); gl_Position = p.xyww; }',
-    fragmentShader: `varying vec3 vD; uniform sampler2D uNoise; uniform vec3 uFogC; ${SKY}
-      void main() { vec3 d = normalize(vD); gl_FragColor = vec4(mix(uFogC, skyCol(d), smoothstep(-.01, .11, d.y)), 1.); }` }));
+    fragmentShader: `varying vec3 vD; uniform sampler2D uNoise; uniform vec3 uFogC; uniform float uBolt; ${SKY}
+      void main() { vec3 d = normalize(vD), s = skyCol(d); gl_FragColor = vec4(mix(uFogC, s + uBolt * (s * 1.5 + vec3(.05, .06, .10)), smoothstep(-.01, .11, d.y)), 1.); }` }));
   m.frustumCulled = false; m.renderOrder = 5; // after the buildings, so hidden sky costs nothing
   return m;
 }
@@ -149,7 +149,8 @@ export function setupFx(renderer, scene, camera, C, q, lamps) {
   return {
     rain, water, lampMap, get scale() { return scale; }, get res() { return ires; },
     setScale(s) { scale = s; alloc(); },
-    update(t) { U.uTime.value = t; },
+    update(t) { const q = t - this.boltT, b = q >= 0 && q < .9 ? this.boltV * (Math.exp(-q * 11) + .75 * Math.exp(-((q - .2) ** 2) * 420)) : 0; U.uTime.value = t; if (b !== U.uBolt.value) { U.uBolt.value = b < .01 ? 0 : b; U.uSkyA.value.setRGB(.205, .335, .455).multiplyScalar(1 + U.uBolt.value * 1.1); } },
+    boltT: -9, boltV: 0, bolt(v, t) { this.boltV = v; this.boltT = t; }, // lightning inside the cloud: the sky and the ground brighten twice, briefly
     // subject: the mesh that stays sharp under motion blur (your car, or you on foot)
     render(dt, subject, bx) {
       rain.material.uniforms.cam.value.copy(camera.position);

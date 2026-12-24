@@ -35,11 +35,17 @@ function song(T) {
   }), .75);
 }
 
-const MAKE = {
+export const MAKE = {
   pistol: () => bang(150, .018, .07, 5200), smg: () => bang(170, .013, .045, 5600), shotgun: () => bang(85, .034, .13, 3600), rifle: () => bang(120, .020, .085, 5000), sniper: () => bang(75, .030, .24, 3800),
   cannon: () => bang(100, .02, .06, 3000), rocket: () => peak(low(render(.9, (b, n) => { for (let i = 0; i < n; i++) b[i] = (rnd() * 2 - 1) * Math.min(1, i / 900) * Math.exp(-i / SR * 3.2); }), 1500), .8),
   boom: () => peak(low(render(2.2, (b, n) => { let p = 0; for (let i = 0; i < n; i++) { const t = i / SR; p += (30 + 55 * Math.exp(-t * 9)) / SR * TAU; b[i] = Math.sin(p) * Math.exp(-t * 3) + (rnd() * 2 - 1) * (1.6 * Math.exp(-t * 7) + .4 * Math.exp(-t * 2)); } }), 900), .95),
   whoosh: () => peak(low(render(.22, (b, n) => { for (let i = 0; i < n; i++) b[i] = (rnd() * 2 - 1) * Math.sin(Math.PI * i / n) ** 2; }), 1300), .7), thud: () => bang(95, .006, .05, 900), click: () => bang(900, .002, .008, 6000),
+  // a lamp post going over, a bin or a sign flying off
+  clang: () => peak(render(.9, (b, n) => { const P = [[187, 1, 5], [311, .7, 7], [523, .5, 9], [871, .3, 14], [1409, .18, 22]]; for (let i = 0; i < n; i++) { const t = i / SR; let v = (rnd() * 2 - 1) * Math.exp(-t * 60) * 1.4; for (const [f, a, d] of P) v += Math.sin(TAU * f * t) * a * Math.exp(-t * d); b[i] = v * Math.min(1, t / .0015); } }), .75),
+  clatter: () => peak(low(render(.7, (b, n) => { for (const [at, g] of [[0, 1], [.11, .55], [.19, .6], [.31, .35], [.38, .25], [.5, .15]]) { const o = Math.round(at * SR), f = 260 + rnd() * 420; for (let i = 0; o + i < n && i < 2600; i++) { const t = i / SR; b[o + i] += g * ((rnd() * 2 - 1) * Math.exp(-t * 70) + Math.sin(TAU * f * t) * .7 * Math.exp(-t * 34)); } } }), 3600), .8),
+  // two notes, short, softened: another driver's horn
+  honk: () => peak(low(render(.42, (b, n) => { for (let i = 0; i < n; i++) { const t = i / SR; let v = 0; for (const f of [370, 466]) for (let k = 1; k < 6; k++) v += Math.sin(TAU * f * k * t) / k; b[i] = v * Math.min(1, t / .012, (n - i) / SR / .05); } }), 1900), .8),
+  alarm: () => peak(low(render(3.6, (b, n) => { let p = 0; for (let i = 0; i < n; i++) { const t = i / SR, hi = Math.floor(t / .28) % 2; p += (hi ? 880 : 660) / SR * TAU; b[i] = (Math.sin(p) + .25 * Math.sin(p * 3)) * Math.min(1, (t % .28) / .01, (.28 - t % .28) / .02) * Math.min(1, (n - i) / SR / .6); } }), 2600), .7),
   // a small two-stroke: a buzzy, uneven beat
   saw: () => peak(low(render(1.2, (b, n) => { const N = 116; for (let k = 0; k < N; k++) { const o = Math.round((k + (rnd() - .5) * .12) / N * n), g = .8 + rnd() * .4; for (let i = 0; i < 420; i++) { const t = i / SR; b[(o + i + n) % n] += g * (Math.sin(TAU * 210 * t) * Math.exp(-t * 190) + (rnd() * 2 - 1) * .5 * Math.exp(-t * 420)); } } }), 3000), .7),
   jet: () => peak(render(3, (b, n) => { let l = 0, m = 0; for (let i = 0; i < n; i++) { const w = rnd() * 2 - 1, f = Math.min(1, i / 4000, (n - i) / 4000); l += (w - l) * .05; m += (w - m) * .25; b[i] = (l * 3.2 + (m - l) * .8) * (.4 + .6 * f) + .05 * Math.sin(TAU * Math.round(1900 * 3) / 3 * i / SR); } }), .7),

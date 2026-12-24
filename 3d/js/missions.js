@@ -293,7 +293,7 @@ export class Missions {
   objective() {
     if (this.dlgOpen) return '';
     if (!this.cur) {
-      if (this.G.story >= CH.length) return 'Free roam. Drive to a lettered marker to start a job. Tab shows the map.';
+      if (this.G.story >= CH.length) return `Free roam. Drive to a lettered marker to start a job. ${this.touch ? 'Tap the small map to see them all.' : 'Tab shows the map.'}`;
       if (this.G.story === 0) return 'Ah Ma wants a word. Walk over to her at the A marker by your block.';
       const d = CH[this.G.story];
       return `Chapter ${this.G.story + 1}: ${d.title}. ${d.giver === 'ma' ? 'Ah Ma is waiting at the A marker' : 'Cousin Wing is waiting at the W marker'} (${this.touch ? 'tap the minimap' : 'Tab'} for the map). Or drive to any lettered marker for a job.`;

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { lit, NOMIRROR } from './shade.js';
 import { bikeMesh } from './bike.js';
+import { busMesh } from './bus.js';
 
 // ------------------------------------------------------------------ design curves: [x, value] pairs, nose at +x
 const D = {
@@ -88,8 +89,8 @@ const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y,
 const ball = (a, b, c, x, y, z, n = 10) => new THREE.SphereGeometry(1, n, Math.ceil(n * .7)).scale(a, b, c).translate(x, y, z);
 const BLACK = 20, METAL = 21, PAINT = 22, RED = 23, BLUE = 24, SIGN = 25, LAMP = 26;
 
-function bodyGeometry(shape, type, fine) {
-  const d = D[shape], out = new Parts(); loft(d, fine ? 84 : 40, fine ? 34 : 18, out);
+function bodyGeometry(shape, type, fine, plain) { // plain: fewer panels, for the many cars that stand in car parks
+  const d = D[shape], out = new Parts(); loft(d, fine ? 84 : plain ? 14 : 40, fine ? 34 : plain ? 9 : 18, out);
   out.add(box(d.ends[1] - d.ends[0] - .5, .42, 1.16, 0, .40, 0), BLACK); // underbody, so you can't see through the wheel arches
   for (const c of [d.xf, d.xr]) for (const s of [1, -1]) { const g = new THREE.CylinderGeometry(d.ar * 1.01, d.ar * 1.01, .34, 18, 1, true, 0, Math.PI * 2).rotateX(Math.PI / 2).translate(c, d.wr, s * (d.zw - .10)); const n = g.attributes.normal.array, ix = g.index.array; for (let i = 0; i < n.length; i++) n[i] = -n[i]; for (let i = 0; i < ix.length; i += 3) [ix[i], ix[i + 1]] = [ix[i + 1], ix[i]]; out.add(g, BLACK); }
   const [mx, my, mz] = d.mirror; for (const s of [1, -1]) { out.add(ball(.075, .062, .105, mx, my + .05, s * (mz + .10)), PAINT); out.add(box(.05, .025, .16, mx + .01, my + .005, s * (mz - .01)), BLACK); }
@@ -242,9 +243,18 @@ function contactShadow() {
 }
 
 const geoCache = new Map(), cached = (k, make) => geoCache.get(k) || geoCache.set(k, make()).get(k); // shared by every car of a shape, so spawning traffic doesn't leak GPU memory
-export function makeCarMesh(type, color) {
-  if (type === 'bike') return bikeMesh(color, true);
-  const shape = type === 'sports' ? 'sports' : type === 'van' ? 'van' : type === 'sedan' && Math.random() < .42 ? 'suv' : 'sedan', fine = type === 'sports', g = new THREE.Group();
+// a car as shared parts for drawing many at once (street.js): each copy brings its colour and number plate in iCar
+export function fleetParts(shape) {
+  const type = shape === 'van' ? 'van' : 'sedan', bodyMat = carMaterial(shape, type, '#ffffff'), base = bodyMat.onBeforeCompile; bodyMat.userData.u.uLit.value = 0; contactShadow();
+  bodyMat.onBeforeCompile = sh => { base(sh); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 iCar; varying vec4 vCar;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvCar = iCar;');
+    sh.fragmentShader = sh.fragmentShader.replace('uniform vec3 uBody, uBarR', 'varying vec4 vCar; uniform vec3 uBarR').replace('uBrake, uLit, uNo;', 'uBrake, uLit;').replace(/\buBody\b/g, 'vCar.rgb').replace(/\buNo\b/g, 'floor(vCar.a + .5)'); };
+  bodyMat.customProgramCacheKey = () => `fleet|${shape}`;
+  const shadeMat = shadowMat.clone(); shadeMat.vertexShader = 'varying vec2 vQ; void main() { vQ = position.xz; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }';
+  return { body: bodyGeometry(shape, type, false, true), bodyMat, wheels: wheelGeometry(shape, false), wheelMat: wheelMat(), shade: shadowGeo.clone(), shadeMat };
+}
+export function makeCarMesh(type, color, as) { // as: this shape, not a random one
+  if (type === 'bike') return bikeMesh(color, true); if (type === 'bus') return busMesh();
+  const shape = as || (type === 'sports' ? 'sports' : type === 'van' ? 'van' : type === 'sedan' && Math.random() < .42 ? 'suv' : 'sedan'), fine = type === 'sports', g = new THREE.Group();
   const mat = carMaterial(shape, type, color), wm = wheelMat(), body = new THREE.Mesh(cached(`b|${shape}|${type}`, () => bodyGeometry(shape, type, fine)), mat), wheels = new THREE.Mesh(cached(`w|${shape}`, () => wheelGeometry(shape, fine)), wm);
   const shade = contactShadow(); g.add(body, wheels, shade); const u = mat.userData.u, w = wm.userData.u;
   Object.assign(g.userData, { body, lit: type === 'police', wr: D[shape].wr, spin: w.uSpin, steer: w.uSteer, lamps: u.uLit, brake: { get visible() { return u.uBrake.value > 0; }, set visible(v) { u.uBrake.value = v ? 1 : 0; } }, free() { mat.dispose(); wm.dispose(); }, burn() { u.uBody.value.setRGB(.012, .011, .010); u.uGloss.value.set(.95, 0); },

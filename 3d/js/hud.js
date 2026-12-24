@@ -52,13 +52,14 @@ export class Hud {
     return this.tile = { ...this.drawMap(.5, [p.x - 750, p.z - 750, p.x + 750, p.z + 750], t && t.cv), cx: p.x, cz: p.z };
   }
   // marks: [{x, z, c, l}]: markers past the edge sit on the rim, pointing the way
-  minimap(player, police, marks) {
+  minimap(player, police, marks, gps) {
     const g = this.mctx, W = this.mini.width, H = this.mini.height, { cv, S, x0, z0 } = this.local(player);
     const zoom = (player.jet ? .75 : 1.15 - Math.min(.45, player.speed / 90)) * W / 180;
     g.save(); g.clearRect(0, 0, W, H); g.beginPath(); g.arc(W / 2, H / 2, W / 2, 0, 7); g.clip();
     g.fillStyle = '#1d1f27'; g.fillRect(0, 0, W, H);
     g.translate(W / 2, H / 2); g.rotate(-Math.PI / 2 - player.a); g.scale(zoom, zoom);
     g.drawImage(cv, -(player.x - x0) * S, -(player.z - z0) * S);
+    if (gps) gps.draw(g, (x, z) => [(x - player.x) * S, (z - player.z) * S], 5.5 / zoom, player, q => Math.abs(q[0] - player.x) + Math.abs(q[1] - player.z) < 900);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.beginPath(); g.arc((x - player.x) * S, (z - player.z) * S, r / zoom, 0, 7); g.fill(); };
     for (const c of police) dot(c.car.x, c.car.z, Math.floor(performance.now() / 250) % 2 ? '#ff3b3b' : '#3b7bff', 4.5);
     g.restore();
@@ -102,24 +103,6 @@ export class Hud {
     g.fillStyle = m.c; g.strokeStyle = '#120c1c'; g.lineWidth = 2; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke();
     if (!m.l) return;
     g.fillStyle = '#120c1c'; g.font = `bold ${Math.round(r * 1.3)}px Figtree, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(m.l, x, y + .5);
-  }
-  // the whole map, to plan a route: districts, markers and you
-  bigMap(cv, player, marks) {
-    const dpr = Math.min(2, devicePixelRatio), W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr;
-    const g = cv.getContext('2d'), { cv: map, S, x0, z0 } = this.map;
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
-    const k = Math.min((W - 20) / map.width, (H - 50) / map.height), ox = (W - map.width * k) / 2, oy = (H - 30 - map.height * k) / 2;
-    g.drawImage(map, ox, oy, map.width * k, map.height * k);
-    const P = (x, z) => [ox + (x - x0) * S * k, oy + (z - z0) * S * k];
-    g.font = '700 12px Figtree, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = 'rgba(255,244,234,.55)';
-    for (const [n, x, z] of this.areas) g.fillText(n, ...P(x, z));
-    for (const m of marks) this.pin(g, ...P(m.x, m.z), m, 9);
-    const key = marks.filter(m => m.n), rows = Math.max(1, Math.floor((H - 90) / 20)); // what the letters mean, down the left
-    if (W > 700) { g.textAlign = 'left'; key.slice(0, rows).forEach((m, i) => { const y = 24 + i * 20; this.pin(g, 22, y, m, 8); g.textAlign = 'left'; g.font = '700 13px Figtree, sans-serif'; g.fillStyle = '#fff4ea'; g.fillText(m.n, 38, y + .5); }); }
-    const [px, py] = P(player.x, player.z);
-    g.save(); g.translate(px, py); g.rotate(player.a + Math.PI / 2);
-    g.fillStyle = '#2de2c4'; g.strokeStyle = '#120c1c'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, -11); g.lineTo(8, 8); g.lineTo(0, 4); g.lineTo(-8, 8); g.closePath(); g.fill(); g.stroke();
-    g.restore();
   }
   objective(text) { if (this.objEl.textContent !== text) this.objEl.textContent = text; }
   feed(text) { // a short message under the objective; the newest three stay a few seconds

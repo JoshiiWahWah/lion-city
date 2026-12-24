@@ -105,7 +105,7 @@ export function handAt(sh, el, side = 1, across = 0) {
   return [x * c + z * s - .004, 1.40 - Math.cos(sh) * .28 - Math.cos(sh + el) * .35, side * (.166 + z * c - x * s)];
 }
 // what the arms are doing: whole numbers for iP's last value; the part after the point is how far through a swing (SWING) it is
-export const POSES = { umbrella: 1, pistol: 2, rifle: 3, carry: 4, swing: 5, ride: 6, dance: 7, tray: 8, sit: 9, chute: 10, wave: 11, hold: 12 };
+export const POSES = { umbrella: 1, pistol: 2, rifle: 3, carry: 4, swing: 5, ride: 6, dance: 7, tray: 8, sit: 9, chute: 10, wave: 11, hold: 12, leap: 13 };
 export const GRIP = { pistol: [1.50, .06, .22], rifle: [.25, 2.0, .42], carry: [.30, 1.0, .25], hold: [.20, .95, 0], swing: q => [2.45 - 1.90 * q, .75 - .63 * q, -.25 + .80 * q] }; // the right arm's shoulder, elbow and across, for the weapon models
 export const HAND = [Math.sin(UP) * .28 + Math.sin(UP + BENT) * .35, 1.40 - Math.cos(UP) * .28 - Math.cos(UP + BENT) * .35, -.226];
 
@@ -121,7 +121,7 @@ const POSE = /* glsl */`
   void pose(inout vec3 p, inout vec3 n) {
     float L = aM.x, ph = iP.x, A = iP.y, run = iP.z, y = p.y, W = floor(iP.w + .001), q = iP.w - W; bool second = L == 2. || L == 4.;
     if (L == 1. || L == 2.) { float f = second ? ph + 3.14159 : ph, th = A * sin(f) + run * .14, k = max(0., cos(f + .45)), kn = k * k * (A * 1.35 + run * .75) + A * .10 + run * .18;
-      if (W == 6.) { th = 1.12; kn = 1.42; } else if (W == 9.) { th = 1.48; kn = 1.50; } else if (W == 10.) { th = .30; kn = .55; } else if (W == 7.) { th += .16 * max(0., sin(f)); kn += .34 * max(0., sin(f)); }
+      if (W == 6.) { th = 1.12; kn = 1.42; } else if (W == 9.) { th = 1.48; kn = 1.50; } else if (W == 10.) { th = .30; kn = .55; } else if (W == 13.) { th = second ? -.35 : 1.15; kn = second ? .85 : 1.25; } else if (W == 7.) { th += .16 * max(0., sin(f)); kn += .34 * max(0., sin(f)); }
       turn(p, n, vec2(-.008, .08), -(th - kn) * .55 * smoothstep(.13, .07, y)); turn(p, n, vec2(0., .50), -kn * smoothstep(.58, .42, y)); turn(p, n, vec2(0., .92), th * smoothstep(1.0, .80, y)); }
     else if (L == 3. || L == 4.) { float f = second ? ph : ph + 3.14159, sw = sin(f), sh = A * .72 * sw - run * .10, el = .20 + A * .30 + A * .35 * max(0., sw) + run * 1.15, ac = 0.;
       if (W == 1.) { if (second) { sh = ${UP.toFixed(3)}; el = ${BENT.toFixed(3)}; } }
@@ -133,6 +133,7 @@ const POSE = /* glsl */`
       else if (W == 7.) { sh = 1.25 + .75 * sin(ph + (second ? 1.6 : 0.)); el = 1.05 + .45 * sin(ph * .5 + (second ? 0. : 2.)); ac = -.15; }
       else if (W == 8.) { if (second) { sh = .20; el = 1.38; } }
       else if (W == 9.) { sh = .55; el = .85; ac = .25; }
+      else if (W == 13.) { sh = second ? 1.25 : -.75; el = .95; ac = -.12; }
       else if (W == 10.) { sh = 2.75; el = .18; ac = -.10; }
       else if (W == 12.) { if (!second) { sh = ${GRIP.hold[0].toFixed(3)}; el = ${GRIP.hold[1].toFixed(3)}; } }
       else if (W == 11.) { if (second) { sh = 2.35 + .12 * sin(ph); el = .55 + .35 * sin(ph); } }
