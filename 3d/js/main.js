@@ -115,6 +115,7 @@ window.LC3D = { G, scene, camera, renderer, get C() { return C; }, get player() 
     armsDealer();
     trade = new Trade({ G, missions, people, traffic, police, hud, sound, panel, api: { focus, addHeat: (n, why) => addHeat(n, why), save: () => save(), armed: () => G.arm !== 'fist' } });
     venues = new Venues({ C, scene, G, people, missions, walker, camera, fx, hud, sound, panel, api: { save: () => save(), fade: f => { G.busy = true; $('fade').classList.add('on'); setTimeout(() => { f(); $('fade').classList.remove('on'); G.busy = false; }, 420); } } });
+    for (const v of venues.list) { city.shops.cover(v.x, v.z, 5.9); city.clearTrees(v.x + v.nx * 4, v.z + v.nz * 4, 5.5); }
     spawnAtStart();
     for (let i = 0; i < Q.traffic * 1.5 && traffic.list.length < Q.traffic; i++) traffic.spawn(player.x, player.z, i % 10 === 9, true);
     people.fill(player.x, player.z);
@@ -510,7 +511,7 @@ function frame(now) {
   BAR.red.value.setRGB(blink ? 20 : 1, .35, .6); BAR.blue.value.setRGB(.4, blink ? .3 : 2.6, blink ? 1.2 : 24);
   city.beaconMat.color.setRGB(Math.sin(G.t * 2.2) > .3 ? 4 : .25, .2, .15);
   if (!G.playing) street.update(0, camera.position, player, false);
-  fx.update(G.t); city.updateTrees(camera.position);
+  fx.update(G.t); city.updateTrees(camera.position); city.shops.update(renderer, camera); people.crew = city.shops.crew;
   { const f = focus(); U.uSee.value.set(f.x, (G.foot ? walker.y : f.alt || 0) + 1.1, f.z, G.playing ? (G.foot ? 1.1 : sizeOf(f)[0] + .8) : 1e9); }
   const swallowed = G.playing ? allCars().filter(c => { // a bus pulled up behind you, and the camera is inside it: leave it out
     const dx = camera.position.x - c.x, dz = camera.position.z - c.z, k = Math.cos(c.a), s = Math.sin(c.a), [hl, hw] = sizeOf(c);

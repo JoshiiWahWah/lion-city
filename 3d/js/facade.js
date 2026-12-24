@@ -2,6 +2,7 @@
 // condo balconies, shophouses, shopfronts. Nothing here copies a real building's signs or branding.
 import * as THREE from 'three';
 import { U, LIGHT, lightUniforms } from './shade.js';
+import { shopSigns } from './goods.js';
 
 export const STYLE = { glass: 0, office: 1, shop: 2, corridor: 3, blank: 4, condo: 5, mall: 6, roof: 7, flats: 8, fins: 9 };
 
@@ -27,16 +28,23 @@ export function facadeMaterial() {
         else c = .34;
         return vec3(mix(c * (1. - .35 * q.z / sz.z), .62, blur));
       }
-      // a shop: shelves of goods, a counter or racks part-way back, then the room behind
-      vec3 shop(vec3 p, vec3 rd, vec3 sz, float id, float blur) {
-        vec3 c = room(p, rd, sz, id, blur) * vec3(.62, .60, .56);
-        float tb = sz.z / max(rd.z, 1e-3); vec2 b = p.xy + rd.xy * tb; float in_ = step(0., b.x) * step(b.x, sz.x) * step(0., b.y) * step(b.y, sz.y);
-        vec2 g = floor(b / vec2(.16, .34)); float k = h2(g + id); vec3 hue = mix(vec3(.50, .46, .40), .5 + .5 * cos(6.283 * (k + vec3(0., .33, .67))), .20);
-        c = mix(c, mix(vec3(.14), hue * (.22 + .30 * h1(k * 91.)), step(.2, k)) * step(.14, fract(b.y / .34)) , in_ * step(b.y, sz.y * .72) * step(.4, h1(id + 1.)) * (1. - blur));
-        float z1 = 1. + 2.2 * h1(id + 3.); vec2 r = p.xy + rd.xy / max(rd.z, 1e-3) * z1; float un = floor(r.x / .85), hg = .75 + .95 * h2(vec2(un, id)), on = step(r.y, hg) * step(.38, h2(vec2(un + 9., id))) * step(0., r.x) * step(r.x, sz.x) * step(0., r.y) * step(.06, abs(fract(r.x / .85) - .5) * -1. + .5);
-        g = floor(r / vec2(.09, .26)); k = h2(g + id * 2.); hue = mix(vec3(.42, .40, .36), .5 + .5 * cos(6.283 * (k + vec3(.1, .4, .7))), .18);
-        c = mix(c, mix(vec3(.055), hue * .26, step(.5, k) * step(.2, fract(r.y / .26))), on * (1. - blur * .6));
-        return mix(c, vec3(.30, .285, .26), blur * .7);
+      // an office or hotel lobby: stone walls, lifts, a front desk, pillars, sofas and plants, on a floor that shines
+      float strips(vec2 q) { return in1(fract(q.y * .42), .44, .56, .02) * in1(fract(q.x * .36), .08, .92, .02); }
+      vec3 lobby(vec3 p, vec3 rd, vec3 sz, float sd, float blur) {
+        vec3 a = max(abs(rd), 1e-3), t = vec3(rd.x > 0. ? sz.x - p.x : p.x, rd.y > 0. ? sz.y - p.y : p.y, sz.z) / a, c; float m = min(t.x, min(t.y, t.z)), k = h1(sd + 3.), n; vec3 q = p + rd * m;
+        vec3 stone = k < .4 ? vec3(.60, .58, .54) : k < .7 ? vec3(.24, .22, .21) : vec3(.44, .30, .19), cloth = .5 + .5 * cos(6.283 * (h1(sd + 7.) + vec3(0., .33, .67))), wash = vec3(.42 + .75 * smoothstep(.2, sz.y, q.y)) * (1. - .30 * q.z / sz.z);
+        vec4 v = texture2D(uNoise, q.xy * vec2(.13, .05) + sd * .1);
+        if (m == t.y && rd.y > 0.) c = vec3(.34, .32, .29) + strips(q.xz) * vec3(4.2, 3.9, 3.4);
+        else if (m == t.y) { vec3 r = q + vec3(rd.x, -rd.y, rd.z) * sz.y / a.y; vec2 g = abs(fract(q.xz * .8) - .5); c = vec3(.27, .25, .23) * (.8 + .4 * texture2D(uNoise, q.xz * .07).g) * (1. - .4 * smoothstep(.485, .498, max(g.x, g.y))) + strips(r.xz) * step(r.z, sz.z) * vec3(.9, .82, .7) * (.18 + pow(1. - min(a.y, 1.), 4.)); }
+        else if (m == t.z) { float s = floor(q.x / 1.3); c = stone * (.82 + .30 * h2(vec2(s, sd))) * (.92 + .16 * smoothstep(.30, .75, v.a)) * (1. - .45 * smoothstep(.03, .01, abs(fract(q.x / 1.3) - .5) * -1.3 + .65)) * wash;
+          float lx = mod(q.x, 2.6) - 1.3, right = step(sz.x * .52, q.x); c = mix(c, vec3(.42, .43, .44) * (.55 + .5 * abs(sin(lx * 2.4))) * (1. - .7 * smoothstep(.02, .008, abs(lx))), step(abs(lx), .62) * step(q.y, 2.3) * right); c += vec3(3., 1.6, .6) * step(abs(lx), .12) * in1(q.y, 2.46, 2.58, .01) * right; }
+        else c = stone * .8 * (.92 + .16 * v.a) * wash;
+        vec2 r = p.xy + rd.xy / rd.z * 6.2; float in_ = step(0., r.x) * step(r.x, sz.x) * step(0., r.y) * step(6.2, sz.z), x = r.x - sz.x * .26; // the desk
+        c = mix(c, r.y > 1.04 ? vec3(.62, .60, .56) : vec3(.20, .12, .07) * (.7 + .5 * step(.06, fract(r.x * 2.2))) + vec3(1.5, 1.0, .55) * smoothstep(.10, .0, abs(r.y - .98)), in_ * step(abs(x), 1.8) * step(r.y, 1.1));
+        r = p.xy + rd.xy / rd.z * 3.6; x = abs(mod(r.x, sz.x * .5) - sz.x * .25); c = mix(c, stone * (.95 - .9 * x) * (.45 + .6 * smoothstep(0., sz.y, r.y)), step(x, .36) * step(0., r.y) * step(r.y, sz.y)); // pillars
+        r = p.xy + rd.xy / rd.z * 2.3; x = mod(r.x + 1.2, sz.x * .5) - sz.x * .25; c = mix(c, mix(vec3(.12, .11, .10), cloth * .20, .45) * (r.y > .44 ? .8 : 1.1) * (.7 + .4 * step(.03, abs(x))), step(abs(x), .95) * step(.10, r.y) * step(r.y, abs(x) > .80 ? .62 : .80)); // sofas
+        r = p.xy + rd.xy / rd.z * 1.3; x = mod(r.x, sz.x * .5) - .55; vec2 e = vec2(x, r.y - .42); float len = length(e), an = atan(e.x, e.y) * 3.1 + sd, li = floor(an), leaf = 0.; n = h1(li + sd * 1.7); leaf = step(abs(fract(an) - .5), .40 * (1. - pow(len / (.80 + .55 * n), 3.))) * step(0., e.y); /* long pointed leaves in a fan */ c = mix(c, vec3(.022, .055, .018) * (.7 + 1.1 * n) * (.55 + .9 * len) * (.7 + .6 * step(.5, fract(an))), leaf); c = mix(c, vec3(.36, .35, .33) * (.9 - abs(x) * 1.6), step(abs(x), .23) * step(0., r.y) * step(r.y, .5));
+        return mix(c, vec3(.44, .40, .35), blur * .75);
       }
       void main() {
         int st = int(vC.a * 255. + .5);
@@ -72,22 +80,28 @@ export function facadeMaterial() {
             float lampx = exp(-pow((fract((u * bw + rd.x * t) / 7.2) - .5) * 5., 2.)) , inl = .35 + .65 * lampx;
             vec3 deep = (t == ty ? (rd.y > 0. ? vec3(.20) + smoothstep(.16, .05, abs(fract(q.z * .33) - .5)) * step(.78, lampx) * 5. : vec3(.12, .115, .11)) : vec3(.15, .14, .13) * (.6 + .6 * h2(floor(vec2((u * bw + rd.x * t) * .4, q.y * .5)) + sd))) * white * inl * .62;
             float solid = max(col, beam); alb = mix(vec3(0.), base * .3 + vec3(.33, .32, .30), solid); glow = deep * (1. - solid); ao = mix(1., .7, solid);
-          } else { // shopfronts and lobbies
-            float lo = st == 2 ? .32 : .10, open = in1(x, lo, bw - lo, pxx + .01) * smoothstep(.12 - pxy, .12 + pxy, yb) * (1. - smoothstep(gH - 1.35 - pxy, gH - 1.35 + pxy, yb));
-            float id = h2(vec2(bay, sd + 11.)), lob = st == 2 || st == 6 ? 0. : 1., big = lob > .5 ? .66 : .55, on = step(id, big);
+          } else if (st == 2 || st == 6) { // a house, or the side of a shop: doors, windows with grilles, a tiled skirting
+            float half_ = bw * .5, xx = fract(u * 2.) * half_, wi = floor(u * 2.), k = h2(vec2(wi, sd + 21.)), dr = st == 2 ? step(k, .30) : step(k, .16), wn = (1. - dr) * step(k, .80), a = mix(.32, half_ * .5 - .48, dr), y0 = mix(1.0, .06, dr), y1 = mix(2.45, 2.25, dr);
+            float hole = in1(xx, a, half_ - a, pxx) * in1(yb, y0, y1, pxy) * max(dr, wn); vec2 q = vec2(xx, yb) + rd.xy / rd.z * .16; float deep = in1(q.x, a, half_ - a, .012) * in1(q.y, y0, y1, .012);
+            float bar = smoothstep(.022 + pxx, .008, abs(fract((q.x - a) / .16) - .5) * .16) * (1. - far) * wn, on = step(h2(vec2(wi, sd + 41.)), .42) * wn; vec3 lc = mix(warm, white, h2(vec2(wi, sd + 43.)));
+            glow = room(vec3(xx, yb, 0.), rd, vec3(half_, 3., 4.), wi + sd, far) * lc * on * hole * deep * (1. - bar * .8) * .55; refl = env * (.05 + .5 * F) * hole * deep * wn;
+            vec3 wall = (base * .55 + .05) * (.74 + .34 * nz.g) * (.90 + .2 * ng.r); wall = mix(wall, vec3(.20, .15, .12) * (.8 + .4 * step(.5, fract(yb * 3.3))), (1. - smoothstep(.62 - pxy, .62 + pxy, yb)) * .75); float sill = in1(yb, y0 - .10, y0, pxy) * in1(xx, a - .08, half_ - a + .08, pxx) * wn; wall *= 1. + .4 * sill - .35 * in1(yb, y0 - .22, y0 - .10, pxy) * in1(xx, a, half_ - a, pxx) * wn;
+            vec3 door = mix(base * .22, vec3(.16, .09, .05), step(.5, h1(k * 7.))) * (.6 + .6 * step(.10, abs(fract((yb - .1) * 1.4) - .5)) * step(.12, abs(xx / half_ - .5) * 2.)); alb = mix(wall, mix(vec3(.02) + bar * .10, door, dr), hole * deep); alb = mix(alb, wall * .45, hole * (1. - deep));
+            float lampy = exp(-dot(vec2(xx - half_ * .5, yb - 2.75), vec2(xx - half_ * .5, yb - 2.75)) * 2.6) * dr; glow += (wall * lampy * .9 + smoothstep(.10 + pxx, .05, length(vec2(xx - half_ * .5, yb - 2.6))) * dr * 2.4) * warm; ao = .55 + .45 * smoothstep(0., .8, yb); // a lamp over the door
+          } else { // lobbies
+            float lo = .10, open = in1(x, lo, bw - lo, pxx + .01) * smoothstep(.12 - pxy, .12 + pxy, yb) * (1. - smoothstep(gH - 1.35 - pxy, gH - 1.35 + pxy, yb));
+            float id = h2(vec2(bay, sd + 11.)), big = .84;
             vec3 lc = mix(warm, id < .25 ? cool : white, h2(vec2(bay, sd + 2.)));
-            vec3 in_ = lob > .5 ? room(vec3(mod(u * bw, bw * 4.), yb, 0.), rd, vec3(bw * 4., gH - 1., 9.), sd, far) * mix(warm, lc, .35) * vec3(.50, .41, .31) * (.40 + .7 * h1(floor(bay / 4.) + sd)) * (.50 + .6 * smoothstep(.5, 4., yb))
-              : shop(vec3(x, yb, 0.), rd, vec3(bw, gH - 1., 5.5), id * 40. + sd, far) * lc * (.40 + .50 * h1(id * 31. + sd));
-            if (lob > .5) on = step(h2(vec2(floor(bay / 4.), sd + 11.)), big); // a lobby runs over several bays
+            vec3 in_ = lobby(vec3(mod(u * bw, bw * 4.), yb, 0.), rd, vec3(bw * 4., gH - 1.2, 9.), sd, far) * mix(vec3(1.), lc, .45) * (.40 + .34 * h1(floor(bay / 4.) + sd));
+            float on = step(h2(vec2(floor(bay / 4.), sd + 11.)), big); // a lobby runs over several bays
             if (sd > 126.) on = 3.;
             glow = vec3(0.);
-            if (st == 2) in_ = mix(in_, in_ * .5, step(.5, fract(yb * 5.)) * step(.72, id)); // a roller shutter
-            float mul = smoothstep(.05 + pxx, .02, abs(fract(x / 1.6) - .5) * 1.6) * (1. - far);
+            float mul = max(smoothstep(.05 + pxx, .02, abs(fract(x / 1.6) - .5) * 1.6), smoothstep(.04 + pxy, .02, abs(yb - 2.6))) * (1. - far), door = step(abs(mod(bay, 4.) - 1.), .1), dx = abs(x - bw * .5); mul = max(mul * (1. - door * step(dx, .95) * step(yb, 2.55)), door * smoothstep(.05 + pxx, .02, abs(dx - .95)) * step(yb, 2.6) * (1. - far)); float grip = door * in1(dx, .07, .11, pxx) * in1(yb, .85, 1.75, pxy) * (1. - far); mul = max(mul, door * smoothstep(.02 + pxx, .008, dx) * step(yb, 2.55) * (1. - far)); // one bay in four has the glass doors
             glow = in_ * max(on, .10) * open * (1. - mul * .8); refl = env * (F * .8 + .06) * open; alb = base * .55 + .05;
-            alb *= 1. - open;
+            alb *= 1. - open; alb += grip * .5; glow *= 1. - grip;
             float sgn = in1(yb, gH - 1.2, gH - .35, pxy) * in1(x, .3, bw - .3, pxx); // a lit signboard with lettering too small to read
             float sid = h2(vec2(bay, sd + 31.));
-            if (sgn > 0. && sid < (lob > .5 ? .07 : st == 2 ? .62 : .50)) {
+            if (sgn > 0. && sid < .07) {
               float cell = floor(h2(vec2(bay, sd + 57.)) * 64.); vec2 su = vec2(1. - (x - .3) / (bw - .6), (yb - gH + 1.2) / .85), k = vec2(.25, .0625);
               vec3 tx = textureGrad(uShop, (vec2(mod(cell, 4.), floor(cell / 4.)) + clamp(su, .02, .98)) * k, gU * vec2(-bw / (bw - .6), 0.) * k + vec2(0., gY.x / .85) * k, gV * vec2(-bw / (bw - .6), 0.) * k + vec2(0., gY.y / .85) * k).rgb;
               glow += tx * sgn * 1.15; alb *= .3;
@@ -166,20 +180,6 @@ export function facadeMaterial() {
         gl_FragColor = vec4(fogged(c, dist, vP.y), 1.);
       }`,
   });
-}
-
-// lit signboards over the shops, all invented
-function shopSigns() {
-  const c = document.createElement('canvas'); c.width = 1024; c.height = 1024; const g = c.getContext('2d'); let s = 9; const r = () => (s = s * 16807 % 2147483647) / 2147483647;
-  const N = ['KOPI & KAYA', 'AH SENG CHICKEN RICE', 'LUCKY 88 MART', 'TIONG HIN HARDWARE', "BENG'S BARBER", 'SIN HUAT OPTICAL', 'MAMA SHOP', 'GOLDEN WOK', 'SAYANG FLORIST', 'TAU HUAY TIME', 'RAINBOW DENTAL', 'JIA JIA BAKERY', 'PANDAN PHARMACY', 'ZEN NAILS',
-    'SEDAP CORNER', 'HUP LEE TRADING', 'MERLOT & CO', 'BOBA LAH', 'KIM BOON GOLDSMITH', 'SUPER LAUNDRY', 'TWENTY-FOUR 7', 'LAKSA HOUSE', 'PIXEL PHONES', 'ONE CENT BOOKS', 'DURIAN KING', 'SWEE TAILORS'];
-  const P = [['#b3121a', '#fff6e0'], ['#f2efe6', '#b3121a'], ['#0d3f8f', '#ffffff'], ['#f5c518', '#8a1010'], ['#0c6b3c', '#fff4c8'], ['#141414', '#ffcf70'], ['#f4f4f2', '#0d4f9e'], ['#e0651a', '#ffffff'], ['#1a1a1c', '#ff5a7a'], ['#f7f2e4', '#1c5a34'], ['#5a1560', '#ffe9a0'], ['#101418', '#8fe8ff']];
-  for (let i = 0; i < 64; i++) {
-    const x = (i % 4) * 256, y = Math.floor(i / 4) * 64, [bg, fg] = P[Math.floor(r() * P.length)], t = N[i % N.length]; g.fillStyle = bg; g.fillRect(x, y, 256, 64); g.fillStyle = fg; if (r() < .3) { g.fillRect(x, y + 4, 256, 3); g.fillRect(x, y + 57, 256, 3); }
-    const ic = r() < .45; if (ic) { g.beginPath(); g.arc(x + 30, y + 32, 17, 0, 7); g.fill(); g.fillStyle = bg; g.font = '800 22px Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t[0], x + 30, y + 33); g.fillStyle = fg; }
-    const w = ic ? 190 : 232; let fs = 38; do { g.font = `${r() < .5 ? '' : 'italic '}800 ${fs}px Arial, sans-serif`; fs -= 2; } while (g.measureText(t).width > w && fs > 12); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x + (ic ? 152 : 128), y + 33);
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 
 // rooftop signs: made-up companies only

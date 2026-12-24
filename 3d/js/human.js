@@ -55,7 +55,7 @@ const POSE = /* glsl */`
   vec3 octo(int w) { w += 32768; vec2 o = (vec2(float(w >> 8), float(w & 255)) - 128.) / 127.; vec3 v = vec3(o, 1. - abs(o.x) - abs(o.y)); if (v.z < 0.) v.xy = (1. - abs(v.yx)) * vec2(v.x >= 0. ? 1. : -1., v.y >= 0. ? 1. : -1.); return normalize(v); }
   void turn(inout vec3 p, inout vec3 n, vec2 at, float a) { float c = cos(a), s = sin(a); mat2 m = mat2(c, s, -s, c); p.xy = m * (p.xy - at) + at; n.xy = m * n.xy; }
   void spin(inout vec3 p, inout vec3 n, vec2 at, float a) { float c = cos(a), s = sin(a); mat2 m = mat2(c, -s, s, c); p.xz = m * (p.xz - at) + at; n.xz = m * n.xz; }
-  // iP: stride phase, stride size, run (0 to 1), and what the arms (and seated legs) are doing: POSES above. iQ: what they wear, who they are, a number of their own, cloth pattern (+ .5 while talking)
+  // iP: stride phase, stride size, run (0 to 1), and what the arms (and seated legs) are doing: POSES above. iQ: what they wear, who they are, a number of their own (+ 1 inside a shop), cloth pattern (+ .5 while talking)
   void legs(float f, float A, float run, float W, bool second, out float th, out float kn) {
     float k = max(0., cos(f + .45)); th = A * sin(f) + run * .14; kn = k * k * (A * 1.35 + run * .75) + A * .10 + run * .18;
     if (W == 6.) { th = 1.12; kn = 1.42; } else if (W == 9.) { th = 1.48; kn = 1.50; } else if (W == 10.) { th = .30; kn = .55; } else if (W == 13.) { th = second ? -.35 : 1.15; kn = second ? .85 : 1.25; } else if (W == 7.) { th += .16 * max(0., sin(f)); kn += .34 * max(0., sin(f)); }
@@ -93,7 +93,7 @@ const POSE = /* glsl */`
     p.y -= .84 * (1. - cos(A * sin(ph))) - run * .05 * abs(cos(ph));
   }`.replace(/\b(UP|BENT|(PISTOL|RIFLE|CARRY|HOLD)([012]))\b/g, (s, a, g, i) => (g ? GRIP[g.toLowerCase()][i] : { UP, BENT }[s]).toFixed(3));
 const LOOK = /* glsl */`{
-  float m = floor(vMat + .5), ro = .86, h = 0., ao = vX.z, own = vWho.x; vec3 col = vCol, r = vR, glow = vec3(0.);
+  float m = floor(vMat + .5), ro = .86, h = 0., ao = vX.z, own = fract(vWho.x); vec3 col = vCol, r = vR, glow = vec3(0.);
   if (m == 0. || m == 1. || m == 11. || m == 13.) { // cloth
     if (m > 10.) col = vAcc;
     #ifndef FINE
@@ -174,7 +174,9 @@ export function bodyMaterial(name, { fine = false, woman = false, zebra = false,
         int ca = int(iA.a * 255. + .5), cb = int(iB.a * 255. + .5); vAcc = ACC[(aI.y == 13. ? ca >> 4 : ca) & 15]; vShoe = ACC[cb & 15]; vHair = iD.rgb * iD.rgb; vWho = vec3(iQ.z, iQ.w, aI.y == 1. ? float(cb >> 4) : iC.a);
         { vec3 c = aI.y == 0. ? iA.rgb : aI.y == 1. ? iB.rgb : aI.y == 2. || aI.y == 9. ? iC.rgb : iD.rgb; vCol = c * c; if (aI.y == 9. || aI.y == 7.) vAcc = vec3(blink); }`)
       .replace('#include <begin_vertex>', 'vec3 transformed = posed;').replace('#include <project_vertex>', '#include <project_vertex>\nif (!shown) gl_Position = vec4(0., 0., 9., 1.);');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uFace;\n${V}`).replace('#include <emissivemap_fragment>', LOOK);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nuniform vec3 uFace;\n${V}`).replace('#include <emissivemap_fragment>', LOOK)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        if (vWho.x >= 1.) reflectedLight.directDiffuse += material.diffuseContribution * vec3(1., .93, .82) * (.30 + .55 * (inverseTransformDirection(normal, viewMatrix).y * .5 + .5)); // indoors, under a shop's lights`);
   }, .5);
   mat.customProgramCacheKey = () => `human|${fine}|${woman}|${zebra}|${capy}|${!!uniforms}`;
   return mat;

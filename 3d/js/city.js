@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { LIGHT, lightUniforms, lit, wetMaterial, NOMIRROR } from './shade.js';
 import { buildBlocks } from './blocks.js';
-import { plantTrees } from './greenery.js';
+import { Shops } from './shops.js';
+import { plantTrees, KIND } from './greenery.js';
 
 const CELL = 25; // metres, for the road and wall grids
 const key = (ix, iz) => ix * 100003 + iz;
@@ -434,7 +435,8 @@ export function buildCityMeshes(C, scene, q) {
         rail(px(j / n), pz(j / n), px((j + 1) / n), pz((j + 1) / n), u, -1, 1.12); if (u > next) { next = u + 11; bollards.push([x + nx * s * .4, z + nz * s * .4]); } } } }
   if (!PP.empty) root.add(new THREE.Mesh(PP.geometry(), railMat));
 
-  const blocks = buildBlocks(C, root, byChunk, rand);
+  const blocks = buildBlocks(C, root, byChunk), shops = new Shops({ C, root, list: blocks.shops, q }), fronts = new Set(); // paving along the shopfronts, and no trees in the way
+  for (const list of byChunk(blocks.shops, s => s)) { const PB = new Builder(), o = mid(list[0]); for (const [x, z, nx, nz, bw] of list) { const h = bw / 2 + .02, at = (a, b) => [x + nz * a + nx * b, .09, z - nx * a + nz * b], [a, b, c, d] = [at(-h, -.1), at(h, -.1), at(h, 2.6), at(-h, 2.6)]; PB.tri(a, d, b); PB.tri(d, c, b); for (const k of [-h, 0, h]) for (const j of [.5, 2.4]) { const q = at(k, j); fronts.add(key(Math.round(q[0] / 2), Math.round(q[2] / 2))); } } upTo(flat(PB.geometry(...o), pathMat, ...o), ...o, 1400); }
 
   // street lamps along the roads: a tapering pole, a curved arm and a small bright head
   const lamps = [], lights = []; C.lamps = [];
@@ -487,10 +489,16 @@ export function buildCityMeshes(C, scene, q) {
     }
   });
   const thin = (list, n) => list.length <= n ? list : list.filter(() => rand() < n / list.length);
-  const trees = [...thin(parkT, perArea), ...thin(roadT, perArea * 3), ...(C.fireflyTrees || [])]; for (const [x, z] of C.single || []) if (!C.inBuilding(x, z) && !C.roadAt(x, z, 1.2) && !C.inWater(x, z)) trees.push([x, z]); C.trees = trees; /* single: trees mapped one by one */
-  const swapTrees = plantTrees(root, trees, byChunk, q.samples > 0), updateTrees = cam => { swapTrees(cam); for (const [m, x, z, far] of limited) m.visible = Math.hypot(cam.x - x, cam.z - z) < far; };
+  const trees = [...(C.fireflyTrees || []), ...thin(parkT, perArea), ...thin(roadT, perArea * 3)]; for (const [x, z] of C.single || []) if (!C.inBuilding(x, z) && !C.roadAt(x, z, 1.2) && !C.inWater(x, z)) trees.push([x, z]); /* single: trees mapped one by one */
+  const plots = new Set(); C.trees = trees.splice(0).filter(([x, z]) => { const i = Math.round(x / 3), j = Math.round(z / 3); for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) if (plots.has(key(i + a, j + b))) return false; for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) if (fronts.has(key(Math.round(x / 2) + a, Math.round(z / 2) + b))) return false; plots.add(key(i, j)); return true; }); trees.push(...C.trees); // one tree to a spot
+  // which kind stands where: palms along the water, groves of one kind or another elsewhere, angsanas down Orchard Road
+  const [ox, oz] = C.toXZ(1.3035, 103.8335), dice = (x, z, s) => { const v = Math.sin(x * 12.9898 + z * 78.233 + s) * 43758.5453; return v - Math.floor(v); };
+  for (const t of trees) { const [x, z] = t, wet = [[26, 0], [-26, 0], [0, 26], [0, -26]].some(([a, b]) => C.inWater(x + a, z + b)), grove = dice(Math.floor(x / 140), Math.floor(z / 140), 3), d = dice(x, z, 1); t[2] = wet ? (d < .6 ? KIND.palm : KIND.rain) : Math.hypot(x - ox, z - oz) < 750 ? (d < .75 ? KIND.round : KIND.rain) : d < .07 ? KIND.palm : (d < .85 ? grove : d * 7 % 1) < .56 ? KIND.rain : KIND.round; }
+  const swapTrees = plantTrees(root, trees, byChunk, q.samples > 0, q), updateTrees = cam => { swapTrees(cam); for (const [m, x, z, far] of limited) m.visible = Math.hypot(cam.x - x, cam.z - z) < far; };
 
-  return { root, lights: lights.concat(blocks.spill), updateTrees, lampParts: { geo: poleGeo, mat: poleMat }, beaconMat: blocks.beaconMat, counts: { buildings: C.buildings.length, chunks: blocks.chunks, signs: blocks.signs, lamps: lamps.length, trees: trees.length, bollards: bollards.length, beacons: blocks.beacons } };
+  root.updateMatrixWorld(true); root.updateMatrixWorld = () => {}; // the city never moves: without this, three.js works out where all of its pieces are again, several times a frame
+  const clearTrees = (x, z, r) => { swapTrees.clear(x, z, r); for (const [k, L] of C.posts) if (L.some(p => p.r === .34)) C.posts.set(k, L.filter(p => p.r !== .34 || Math.hypot(p.x - x, p.z - z) >= r)); };
+  return { root, shops, clearTrees, lights: lights.concat(blocks.spill), updateTrees, lampParts: { geo: poleGeo, mat: poleMat }, beaconMat: blocks.beaconMat, counts: { buildings: C.buildings.length, chunks: blocks.chunks, signs: blocks.signs, lamps: lamps.length, trees: trees.length, bollards: bollards.length, beacons: blocks.beacons } };
 }
 
 export function waterShapesGeometry(C) {

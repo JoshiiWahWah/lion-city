@@ -100,9 +100,9 @@ function carLocal(car, x, z) { const dx = x - car.x, dz = z - car.z, c = Math.co
 // ------------------------------------------------------------------ pedestrians
 export class People {
   constructor(C, scene, max, camera) {
-    // extras: story people (Ah Ma, Wing, your friends) who stand where they are put, drawn with everyone else
-    Object.assign(this, { C, scene, max, camera, near: 11, fine: 10, /* how close, and how many, get the detailed bodies */ net: pathNet(C), list: [], extras: [], cand: [], candT: 0, says: [] });
-    const cap = max + EXTRAS;
+    // extras: story people (Ah Ma, Wing, your friends) who stand where they are put, drawn with everyone else; crew: whoever is in the shops near you
+    Object.assign(this, { C, scene, max, camera, near: 11, fine: 10, /* how close, and how many, get the detailed bodies */ net: pathNet(C), list: [], extras: [], crew: [], cand: [], candT: 0, says: [] });
+    const cap = max + EXTRAS + 24;
     const im = (geo, m, n) => { const o = new THREE.InstancedMesh(geo, m, n); o.frustumCulled = false; o.count = 0; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(o); return o; };
     const crowd = (name, cap, o) => { // colours, stride and outfit, per person
       const geo = bodyGeometry(name), mat = bodyMaterial(name, o), at = (k, size, A) => { const b = new THREE.InstancedBufferAttribute(new A(cap * size), size, A === Uint8Array); b.setUsage(THREE.DynamicDrawUsage); geo.setAttribute(k, b); return b; };
@@ -283,7 +283,7 @@ export class People {
   }
   draw() {
     const { umb, shade } = this.m, C = this.C, net = this.net, cam = this.camera.position, f = this.camera.getWorldDirection(this.look), M = this.m, n = { men: 0, women: 0, menGlass: 0, womenGlass: 0, menFar: 0, womenFar: 0, maids: 0, gowns: 0 }, show = []; let nu = 0, ns = 0;
-    for (const p of this.list.concat(this.extras.filter(p => Math.abs(p.x - cam.x) < 260 && Math.abs(p.z - cam.z) < 260).slice(0, EXTRAS))) {
+    for (const p of this.list.concat(this.extras.filter(p => Math.abs(p.x - cam.x) < 260 && Math.abs(p.z - cam.z) < 260).slice(0, EXTRAS), this.crew)) {
       p.amp = (p.amp || 0) + (strideOf(p.sp) * (p.kit?.short ? .72 : 1) - (p.amp || 0)) * .16;
       if ((p.x - cam.x) * f.x + (p.z - cam.z) * f.z < -4) continue; // behind you
       if (!p.kit) dress(p); p.far = Math.hypot(p.x - cam.x, p.z - cam.z, 1.2 - cam.y); show.push(p);
@@ -294,7 +294,7 @@ export class People {
       const kind = p.maid ? 'maids' : p.gown ? 'gowns' : (p.kit.w ? 'women' : 'men') + (p.fine ? '' : 'Far'); if ((p.maid || p.gown) && n[kind] >= FEW) continue;
       const y = p.y ?? (p.state === 'walk' || p.state === 'wait' ? (p.cross ? .2 : net.paths[p.pi].br ? .17 : .09) : groundY(C, net, p.x, p.z)), size = p.size || (p.size = (p.kit.w ? .915 : .965) + rand() * .075);
       const R = rootMatrix(p.x, y, p.z, p.a, p.fall, size), k = p.kit, held = p.umb && p.fall < .2, W = held ? POSES.umbrella : p.fall < .2 ? p.pose || 0 : 0;
-      for (const m of p.fine ? [kind, kind + 'Glass'] : [kind]) { const o = M[m], i = n[m]++, u = o.userData; o.setMatrixAt(i, R); paintOn(u, i, p); u.iP.setXYZW(i, p.phase, p.amp, runOf(p.sp), W); u.iQ.setXYZW(i, k.mask + (W === POSES.phone ? wear('phone') : 0), k.who, k.own, k.style + (p.sayT > 0 ? .5 : 0)); }
+      for (const m of p.fine ? [kind, kind + 'Glass'] : [kind]) { const o = M[m], i = n[m]++, u = o.userData; o.setMatrixAt(i, R); paintOn(u, i, p); u.iP.setXYZW(i, p.phase, p.amp, runOf(p.sp), W); u.iQ.setXYZW(i, k.mask + (W === POSES.phone ? wear('phone') : 0), k.who, k.own + (p.indoors ? 1 : 0), k.style + (p.sayT > 0 ? .5 : 0)); }
       if (held) { umb.setMatrixAt(nu, mtx.multiplyMatrices(R, local(...HAND, .26))); umb.setColorAt(nu++, this.col.set(p.umb)); }
       shade.setMatrixAt(ns++, rootMatrix(p.x, y, p.z, p.a, 0, 1 + p.fall * .9));
     }
