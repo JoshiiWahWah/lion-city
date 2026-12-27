@@ -36,7 +36,7 @@ const QUALITY = {
 };
 const Q = { ...QUALITY[quality] };
 const counts = (o, ids) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([k, v]) => ids.includes(k) && Number.isFinite(v) && v >= 0)); // saved amounts, only of things that exist
-const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false,
+const G = { cash: saved.cash ?? 500, best: saved.best || null, heat: 0, heatCd: 0, heatN: 0, escapeT: 0, bustT: 0, spawnT: 0, playing: false, paused: false, busy: false, t: 0, cam: 0, muted: !!saved.muted, foot: false,
   story: Math.max(0, Math.min(5, Math.floor(Number(saved.story) || 0))), done: saved.done && typeof saved.done === 'object' ? saved.done : {}, dlg: false, map: false, // story: chapters finished
   tips: saved.tips && typeof saved.tips === 'object' ? saved.tips : {}, radio: saved.radio >= 0 && saved.radio < RADIO.length ? saved.radio : 1, stash: counts(saved.stash, KINDS), arms: counts(saved.arms, ORDER), arm: saved.arm, sawTree: saved.sawTree, ach: saved.ach && typeof saved.ach === 'object' ? saved.ach : {}, camPitch: 0, lookT: -9, press: false, hold: false, aim: false, calm: 0, spots: [], places: [] }; // arms: rounds left for each weapon; spots: things to talk to or go into; places: shown on the map
 // which Cheng: the 2D game's saved pick (0 male, 1 female)
@@ -398,7 +398,8 @@ function trimParked() { // keep a few left-behind cars about, not every one; you
 // a crime: heat (once every 1.5 s at most, like the 2D game) and everyone nearby runs
 function crime(n, why) {
   const f = focus(); people.scare(f.x, f.z, 50);
-  if (G.heatCd > 0) return; G.heatCd = 1.5; addHeat(n, why);
+  const told = G.heatCd > 0 ? G.heatN : 0; if (n <= told) return; // what happens within 1.5 s counts as one crime, as bad as the worst of it
+  G.heatCd = 1.5; G.heatN = n; addHeat(n - told, why);
 }
 
 $('go').addEventListener('click', () => { $('title').hidden = true; $('hud').hidden = false; $('touch').hidden = !touch; G.playing = true; sound.start(); camera.fov = 60; camera.updateProjectionMatrix(); camera.position.set(player.x - Math.cos(player.a) * 9, 3.5, player.z - Math.sin(player.a) * 9); street.warm(camera.position); hud.banner(G.story < 5 ? 'TOA PAYOH' : 'LION CITY', G.story < 5 ? `Chapter ${G.story + 1} of 5` : 'Free roam', 3); });
@@ -590,7 +591,7 @@ function step(dt) {
     if (player.type === 'bike' && !G.foot && !G.busy && h.impact > 7) fallOff(h.impact);
     if (!G.foot) { missions.hit(h.b, h.impact); missions.bump(h.impact); trade.bump(h.impact); }
     if (G.foot || h.fault <= 1 || h.b.gang || h.b === missions.mark) continue; // they hit you, nobody's driving, or it's a story car you're meant to ram: no blame
-    if (h.b.type === 'police' && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; addHeat(1, 'You rammed a police car.'); }
+    if (h.b.type === 'police' && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; G.heatN = 1; addHeat(1, 'You rammed a police car.'); }
     else if (h.impact > 7 && G.heat === 0 && !G.busy && traffic.list.concat(police.list).some(o => (o.police || o.active !== undefined) && Math.hypot(o.car.x - player.x, o.car.z - player.z) < 90)) addHeat(1, 'Hit-and-run in front of the police.');
   }
   for (const c of street.cars()) if (c.speed > .2 || c.hp < 100) { street.release(c); c.rolling = true; parked.push(c); trimParked(); } // knocked out of its stall
