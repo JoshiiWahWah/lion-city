@@ -8,7 +8,7 @@ export class Spray {
     this.max = max; this.list = [];
     const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(2, 2); g.index = q.index; g.setAttribute('position', q.attributes.position);
     const at = k => { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; };
-    this.a = at('puff'); this.b = at('tint'); this.geo = g; // (x, y, z, size), (red glow, spin, opacity, age 0 to 1)
+    this.a = at('puff'); this.b = at('tint'); this.geo = g; // (x, y, z, size), (red glow or how sooty, spin, opacity, age 0 to 1)
     const m = this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: lightUniforms(),
       vertexShader: `attribute vec4 puff, tint; varying vec2 vQ; varying vec4 vT; varying vec3 vWP;
         void main() { vQ = position.xy; vT = tint; vec4 p = viewMatrix * vec4(puff.xyz, 1.); p.xy += position.xy * puff.w; vWP = (vec4(p.xyz - viewMatrix[3].xyz, 0.) * viewMatrix).xyz; gl_Position = projectionMatrix * p; }`,
@@ -16,7 +16,8 @@ export class Spray {
         void main() { float r = length(vQ); if (r > 1.) discard; float c = cos(vT.y), s = sin(vT.y); vec2 q = mat2(c, -s, s, c) * vQ;
           float n = texture2D(uNoise, q * .21 + vT.y).a * .6 + texture2D(uNoise, q * .47 - vT.y * 2. + vT.w * .15).g * .4, a = smoothstep(1., .1, r + (n - .5) * .9) * vT.z;
           a *= smoothstep(.12, .75, vWP.y) * smoothstep(1.2, 4.5, length(cameraPosition - vWP)); if (a < .004) discard;
-          vec3 l = uSkyA * .62 + uSkyB + lampAt(vWP) * .30 + movingLight(vWP, vec3(0., 1., 0.)) * .55 + vec3(1., .05, .05) * vT.x * exp(-vT.w * 2.6);
+          vec3 l = uSkyA * .62 + uSkyB + lampAt(vWP) * .30 + movingLight(vWP, vec3(0., 1., 0.)) * .55 + (vT.x > 1. ? vec3(1., .40, .10) * vT.x * exp(-vT.w * 7.) : vec3(1., .05, .05) * max(vT.x, 0.) * exp(-vT.w * 2.6));
+          if (vT.x > 1. || vT.x < 0.) l *= mix(1., .24, vT.x < 0. ? -vT.x : smoothstep(.05, .5, vT.w)); // above 1: fire, that turns to dark smoke; below 0: soot
           gl_FragColor = vec4(fogged(l * (.62 + .55 * n), length(cameraPosition - vWP), vWP.y), a); }` }));
     m.frustumCulled = false; m.renderOrder = 7; m.layers.set(NOMIRROR); scene.add(m);
   }

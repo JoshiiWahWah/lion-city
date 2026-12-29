@@ -7,7 +7,7 @@ import { lit, NOMIRROR } from './shade.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), UP = 1.95; // the middle of the body, above the wheels
 const GREY = [.185, .20, .215], PALE = [.255, .27, .285], DARK = [.030, .032, .036], BLACK = [.010, .010, .012], STEEL = [.22, .22, .23], WHITE = [.55, .55, .55];
 const solid = (g, c) => paint(g.index ? g.toNonIndexed() : g, c);
-function body(rings, col, n = 22) { // [x, middle height, half height, half width, squareness] from tail to nose
+export function body(rings, col, n = 22) { // [x, middle height, half height, half width, squareness] from tail to nose
   const p = [], idx = []; for (const [x, y, h, w, q = 1] of rings) for (let k = 0; k < n; k++) { const a = k / n * 6.28318, e = v => Math.sign(v) * Math.abs(v) ** q; p.push(x, y + e(Math.sin(a)) * h, e(Math.cos(a)) * w); }
   for (let i = 0; i < rings.length - 1; i++) for (let k = 0; k < n; k++) { const a = i * n + k, b = i * n + (k + 1) % n, c = a + n, d = b + n; idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(p.length / 3 * 2), 2)); g.setIndex(idx); g.computeVertexNormals(); return solid(g, col);
@@ -15,7 +15,7 @@ function body(rings, col, n = 22) { // [x, middle height, half height, half widt
 function plate(pts, thick, place, col) { // a thin wing or fin from its outline [along, out]
   const s = new THREE.Shape(pts.map(([a, b]) => new THREE.Vector2(a, b))), g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: true, bevelThickness: thick * .45, bevelSize: thick * .8, bevelSegments: 1 }).translate(0, 0, -thick / 2); place(g); return solid(g, col);
 }
-const both = f => [1, -1].flatMap(f), box = (w, h, d, x, y, z, c, rz = 0) => solid(new THREE.BoxGeometry(w, h, d).rotateZ(rz).translate(x, y, z), c);
+export const both = f => [1, -1].flatMap(f), box = (w, h, d, x, y, z, c, rz = 0) => solid(new THREE.BoxGeometry(w, h, d).rotateZ(rz).translate(x, y, z), c);
 const flat = s => g => { g.rotateX(Math.PI / 2); if (s < 0) g.scale(1, 1, -1); }; // outline's second number becomes sideways
 function fix(g, s) { if (s > 0) return g; const P = g.attributes.position, N = g.attributes.normal; for (let i = 0; i < P.count; i += 3) for (const A of [P, N]) for (let k = 0; k < 3; k++) { const t = A.getComponent(i, k); A.setComponent(i, k, A.getComponent(i + 1, k)); A.setComponent(i + 1, k, t); } return g; } // a mirrored part's triangles face the right way again
 let geo = null;

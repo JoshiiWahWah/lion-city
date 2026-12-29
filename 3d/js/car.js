@@ -30,6 +30,8 @@ const SPECS = {
   bike: { accel: 9, top: 50, brake: 18, grip: 9, steer: .6, mass: .35, len: 1.1, r: .45, box: [1.05, .4], tall: 1.5, seats: 1, reach: [1.9, 1.8], you: { accel: 14, top: 62, brake: 17, lat: 19, lock: .62 } },
   bus: { accel: 3.4, top: 30, brake: 9, grip: 9, steer: .5, mass: 9, len: 5.8, r: 1.22, box: [5.86, 1.26], tall: 3.6, reach: [6.8, 2.9], discs: [-4.7, -2.35, 0, 2.35, 4.7], half: 5.9, you: { accel: 4.6, top: 34, brake: 11, lat: 10.5, lock: .46 } },
   jet: { mass: 14, len: 6.4, r: 1.7, box: [7.6, 1.5], tall: 3.2, seats: 1, reach: [8, 5.6] }, // flies by jet.js
+  tank: { accel: 6.2, top: 19, brake: 11, grip: 12, steer: .62, mass: 38, len: 3.55, r: 1.85, box: [3.6, 1.8], tall: 2.45, discs: [2.1, 0, -2.1], half: 3.6 }, // these two are the army's: army.js
+  heli: { mass: 14, len: 6.2, r: 1.6, box: [6.4, 1.2], tall: 3.5 },
 };
 for (const k in SPECS) { const S = SPECS[k]; S.discs = S.discs || [S.len * .55, 0, -S.len * .55]; S.ends = S.half ? S.discs : [S.len * .55, -S.len * .55]; S.half = S.half || S.len; } // the circles that touch walls, and other cars
 const contacts = [];

@@ -172,9 +172,31 @@ export class Police {
     return null;
   }
   adopt(car) { const c = { car, pts: null, wi: 0, replan: 0, stuckT: 0, revT: 0, active: true }; this.list.push(c); return c; }
+  way(c, T, dt) { // along the streets to T: the next corner to make for
+    const C = this.C, car = c.car;
+    c.replan -= dt;
+    if (c.replan <= 0 || !c.pts) {
+      c.replan = 1.5;
+      const from = nearestNode(C, car.x, car.z), to = nearestNode(C, T.x, T.z);
+      const r = route(C, from, to, false, 20000);
+      c.pts = null;
+      if (r && r.length) {
+        c.pts = [];
+        for (const { e, d } of r) { const P = C.edges[e].pts; for (const q of d > 0 ? P : P.slice().reverse()) c.pts.push(q); }
+        // join the route where it passes closest, not at its first junction (often behind the car, which made it U-turn on every replan)
+        let bi = 1, bd = 1e18;
+        for (let i = 1; i < c.pts.length; i++) { const q = segDist(car.x, car.z, c.pts[i - 1][0], c.pts[i - 1][1], c.pts[i][0], c.pts[i][1]); if (q.d < bd) { bd = q.d; bi = i; } }
+        c.wi = bi;
+      }
+    }
+    if (!c.pts) return null;
+    while (c.wi < c.pts.length - 1 && Math.hypot(c.pts[c.wi][0] - car.x, c.pts[c.wi][1] - car.z) < 12) c.wi++;
+    return c.pts[c.wi];
+  }
   update(dt, player, heat) {
     const C = this.C;
     for (const c of this.list) {
+      if (c.drive) { c.drive(dt); continue; } // a tank: army.js
       const car = c.car, T = c.goal || player, dist = Math.hypot(T.x - car.x, T.z - car.z);
       if (!c.active || heat === 0) { // stand down: brake to a stop and stay there (braking when stopped would reverse)
         c.active = false; car.throttle = 0; car.brake = car.fwd > .5 ? 1 : 0; car.steer = 0; car.parked = true; car.step(dt, C, true); continue;
@@ -199,25 +221,7 @@ export class Police {
           [tx, tz] = c.pts[c.wi];
         }
       } else if (dist > 70 && !c.direct) { // direct: inside the air base, where there are no streets
-        c.replan -= dt;
-        if (c.replan <= 0 || !c.pts) {
-          c.replan = 1.5;
-          const from = nearestNode(C, car.x, car.z), to = nearestNode(C, T.x, T.z);
-          const r = route(C, from, to, false, 20000);
-          c.pts = null;
-          if (r && r.length) {
-            c.pts = [];
-            for (const { e, d } of r) { const P = C.edges[e].pts; for (const q of d > 0 ? P : P.slice().reverse()) c.pts.push(q); }
-            // join the route where it passes closest, not at its first junction (often behind the car, which made it U-turn on every replan)
-            let bi = 1, bd = 1e18;
-            for (let i = 1; i < c.pts.length; i++) { const q = segDist(car.x, car.z, c.pts[i - 1][0], c.pts[i - 1][1], c.pts[i][0], c.pts[i][1]); if (q.d < bd) { bd = q.d; bi = i; } }
-            c.wi = bi;
-          }
-        }
-        if (c.pts) {
-          while (c.wi < c.pts.length - 1 && Math.hypot(c.pts[c.wi][0] - car.x, c.pts[c.wi][1] - car.z) < 12) c.wi++;
-          [tx, tz] = c.pts[c.wi];
-        }
+        const q = this.way(c, T, dt); if (q) [tx, tz] = q;
       }
       const diff = wrap(Math.atan2(tz - car.z, tx - car.x) - car.a), fwd = car.fwd;
       // close in, then match the player's speed and stop a car length away to box them in, rather than shoving them along
@@ -233,7 +237,7 @@ export class Police {
       if (C.inWater(car.x, car.z)) c.sunk = true;
     }
     this.list = this.list.filter(c => {
-      const far = !c.keep && Math.hypot(c.car.x - player.x, c.car.z - player.z) > (c.active ? 700 : 260);
+      const far = !c.keep && Math.hypot(c.car.x - player.x, c.car.z - player.z) > (c.active ? c.reach || 700 : 260);
       if (far || c.sunk) c.car.dispose(this.scene);
       return !far && !c.sunk;
     });

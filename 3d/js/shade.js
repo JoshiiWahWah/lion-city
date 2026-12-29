@@ -13,6 +13,7 @@ export const U = { // uniforms shared by every material, so one update reaches t
   uLamp: { value: null }, uLampBox: { value: new THREE.Vector3(0, 0, 1) },
   uPL: { value: Array.from({ length: NL }, () => new THREE.Vector4(0, -999, 0, 1)) }, uPC: { value: Array.from({ length: NL }, () => new THREE.Color(0, 0, 0)) },
   uHeadP: { value: new THREE.Vector3() }, uHeadD: { value: new THREE.Vector3(1, 0, 0) }, uHeadC: { value: new THREE.Color(0, 0, 0) },
+  uSpotP: { value: [0, 1].map(() => new THREE.Vector4(0, -999, 0, 0)) }, uSpotD: { value: [0, 1].map(() => new THREE.Vector3(0, -1, 0)) }, // the helicopters' searchlights: where from and how bright, and which way
   uFogC: { value: new THREE.Color(.128, .186, .250) }, uFogD: { value: .00062 },
   uSkyA: { value: new THREE.Color(.205, .335, .455) }, // light from above
   uSkyB: { value: new THREE.Color(.050, .062, .080) }, // light from below
@@ -36,7 +37,7 @@ export function noiseTexture() {
 export const LIGHT = /* glsl */`
   uniform float uTime; uniform sampler2D uNoise; uniform vec2 uRes; uniform float uPx;
   uniform sampler2D uLamp; uniform vec3 uLampBox; uniform vec4 uPL[${NL}]; uniform vec3 uPC[${NL}];
-  uniform vec3 uHeadP, uHeadD, uHeadC, uFogC, uSkyA, uSkyB; uniform float uFogD;
+  uniform vec3 uHeadP, uHeadD, uHeadC, uFogC, uSkyA, uSkyB; uniform float uFogD; uniform vec4 uSpotP[2]; uniform vec3 uSpotD[2];
   // street-lamp light at a point, read from a map of the streets round the camera
   vec3 lampAt(vec3 p) {
     vec2 q = (p.xz - uLampBox.xy) * uLampBox.z, e = abs(q);
@@ -52,12 +53,13 @@ export const LIGHT = /* glsl */`
     float r = length(q - a * (t / D)), k = max(1. - smoothstep(.7, 1.5, r), 1. - smoothstep(1., 2., length(q)));
     return k > 0. && k * smoothstep(0., .5, D - uSee.w - t) > fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(.0671, .00584))));
   }
-  // police lights and the player's headlights
+  // police lights, the player's headlights and the searchlights
   vec3 movingLight(vec3 p, vec3 n) {
     vec3 l = vec3(0.);
     for (int i = 0; i < ${NL}; i++) { vec3 d = uPL[i].xyz - p; float r2 = dot(d, d), a = max(0., 1. - r2 * uPL[i].w) * smoothstep(.8, 12., r2); l += uPC[i] * a * a * max(0., dot(n, d) * inversesqrt(r2 + .01) * .7 + .3) / (1. + r2 * .03); }
     vec3 h = p - uHeadP; float d = length(h) + .001, c = dot(h, uHeadD) / d;
     if (c > .8) l += uHeadC * smoothstep(.82, .985, c) * (max(0., -dot(n, h) / d) + .06) / (1. + d * d * .010);
+    for (int i = 0; i < 2; i++) if (uSpotP[i].w > 0.) { h = p - uSpotP[i].xyz; d = length(h) + .001; c = dot(h, uSpotD[i]) / d; if (c > .994) l += vec3(.90, .96, 1.) * uSpotP[i].w * smoothstep(.9950, .9984, c) * (max(0., -dot(n, h) / d) * .9 + .1); }
     return l;
   }
   vec3 fogged(vec3 c, float dist, float y) {
@@ -66,7 +68,7 @@ export const LIGHT = /* glsl */`
     float m = (1. - exp(-dist * .0042)) * exp(-max(y, 0.) * .075); // spray and lamplight hanging over the road
     return mix(mix(c, vec3(.108, .122, .144), m * .62), uFogC, f);
   }`;
-export const lightUniforms = (extra = {}) => ({ uTime: U.uTime, uSee: U.uSee, uNoise: U.uNoise, uRes: U.uRes, uPx: U.uPx, uLamp: U.uLamp, uLampBox: U.uLampBox, uPL: U.uPL, uPC: U.uPC, uHeadP: U.uHeadP, uHeadD: U.uHeadD, uHeadC: U.uHeadC, uFogC: U.uFogC, uFogD: U.uFogD, uSkyA: U.uSkyA, uSkyB: U.uSkyB, ...extra });
+export const lightUniforms = (extra = {}) => ({ uTime: U.uTime, uSee: U.uSee, uNoise: U.uNoise, uRes: U.uRes, uPx: U.uPx, uLamp: U.uLamp, uLampBox: U.uLampBox, uPL: U.uPL, uPC: U.uPC, uHeadP: U.uHeadP, uHeadD: U.uHeadD, uHeadC: U.uHeadC, uSpotP: U.uSpotP, uSpotD: U.uSpotD, uFogC: U.uFogC, uFogD: U.uFogD, uSkyA: U.uSkyA, uSkyB: U.uSkyB, ...extra });
 
 // gives a three.js material (cars, people, trees) the same lamps, police lights and haze; `more` can patch the shader further
 export function lit(mat, more, wrap = .45) {

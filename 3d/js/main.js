@@ -24,6 +24,7 @@ import { Street } from './street.js';
 import { Gps, CityMap } from './gps.js';
 import { Airs, RADIO } from './airs.js';
 import { Coach } from './coach.js';
+import { Army } from './army.js';
 
 const $ = id => document.getElementById(id);
 const SAVE = 'lioncity3d.v1';
@@ -78,11 +79,11 @@ async function fetchMap(url, which, raw = false) {
 const frameWait = () => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
 
 let street, gps, map; // what stands along the streets, and the cars in the car parks; directions, and the full map
-let C, fx, hud, traffic, police, player, city, race, people, walker, missions, spray, arms, saw, panel, trade, animals, airbase, venues, own; // own: your own grey sports car
+let C, fx, hud, traffic, police, player, city, race, people, walker, missions, spray, arms, army, saw, panel, trade, animals, airbase, venues, own; // own: your own grey sports car
 let parked = []; // cars the player got out of and left behind
 const focus = () => G.foot ? walker : player; // whoever the camera, traffic and police follow
 window.LC3D = { G, scene, camera, renderer, get C() { return C; }, get player() { return player; }, get race() { return race; }, get traffic() { return traffic; }, get police() { return police; },
-  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, get missions() { return missions; }, get hud() { return hud; }, get fx() { return fx; }, get arms() { return arms; }, get saw() { return saw; }, get city() { return city; }, get panel() { return panel; }, get trade() { return trade; }, get animals() { return animals; }, get airbase() { return airbase; }, get venues() { return venues; }, get street() { return street; }, get gps() { return gps; }, get map() { return map; }, airs, sound, step: dt => step(dt),
+  get people() { return people; }, get walker() { return walker; }, get parked() { return parked; }, get missions() { return missions; }, get hud() { return hud; }, get fx() { return fx; }, get arms() { return arms; }, get army() { return army; }, get saw() { return saw; }, get city() { return city; }, get panel() { return panel; }, get trade() { return trade; }, get animals() { return animals; }, get airbase() { return airbase; }, get venues() { return venues; }, get street() { return street; }, get gps() { return gps; }, get map() { return map; }, airs, sound, step: dt => step(dt),
   addHeat: (n, w) => addHeat(n, w), toggleFoot: () => toggleFoot() }; // handle for testing in the console
 (async () => {
   try {
@@ -111,6 +112,7 @@ window.LC3D = { G, scene, camera, renderer, get C() { return C; }, get player() 
     panel = new Panel(G);
     arms = new Arms({ C, scene, G, people, traffic, police, walker, spray, sound, hud, camera, touch, api: { cars: () => allCars(), player: () => player, crime: (n, why) => crime(n, why), hurt: n => hurt(n), park: car => { parked.push(car); trimParked(); },
       hitStory: (car, dmg) => { if (car.gang || car === missions.mark) car.grit -= dmg; }, wreck: car => wreck(car), equipped: id => { if (id === 'chainsaw') achieve('chainsaw'); } } });
+    army = new Army({ C, scene, G, police, traffic, people, arms, spray, sound, camera, airbase, me: () => G.inside ? G.inside.out : focus(), cars: () => allCars() });
     saw = new HiddenSaw({ C, scene, G, net: people.net, found: () => { arms.give('chainsaw'); arms.select('chainsaw'); hud.feed('You found a chainsaw!'); save(); } });
     armsDealer();
     trade = new Trade({ G, missions, people, traffic, police, hud, sound, panel, api: { focus, addHeat: (n, why) => addHeat(n, why), save: () => save(), armed: () => G.arm !== 'fist' } });
@@ -172,7 +174,7 @@ function achList() { const n = Object.keys(ACHS), got = n.filter(k => G.ach[k]);
 achList();
 function hurt(n) { G.calm = 0; if (G.foot) walker.hp -= n; else player.hp -= n; sound.knock(4); }
 function wreck(car) { // burnt out: whoever was driving it is gone, and the shell stays
-  if (car.stall) street.release(car);
+  if (car.stall) street.release(car); if (car.heli) army.drop(car);
   car.hp = 0; for (const L of [police.list, missions.gangs.list]) { const i = L.findIndex(o => o.car === car); if (i >= 0) L.splice(i, 1); }
   if (traffic.list.some(t => t.car === car)) traffic.take(car);
   if (car !== player && !parked.includes(car)) { parked.push(car); trimParked(); }
@@ -348,7 +350,7 @@ function toggleFoot() {
 }
 const reachable = (car, x, z) => { const dx = x - car.x, dz = z - car.z, c = Math.cos(car.a), s = Math.sin(car.a), [l, w] = car.spec.reach || [3.6, 2.6]; return Math.abs(dx * c + dz * s) < l && Math.abs(-dx * s + dz * c) < w && !(car.alt > 2); };
 function nearestCar() { // the closest car Cheng can get into: your own, any parked one, traffic, or a police car
-  if (walker.chute) return null; const all = [player, ...parked, ...street.cars(), ...airbase.near, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car)];
+  if (walker.chute) return null; const all = [player, ...parked, ...street.cars(), ...airbase.near, ...traffic.list.map(t => t.car), ...police.list.filter(c => !c.tank).map(c => c.car)];
   let best = null, bd = 1e9;
   for (const c of all) { // nearest bodywork, and rather the one Cheng is facing
     if (!reachable(c, walker.x, walker.z)) continue;
@@ -432,7 +434,7 @@ function setback(title, sub, fine, where) {
   missions.setback(); // arrested, wrecked or in the water: the job (or chapter) is off
   hud.banner(title, sub, 3, 'bad'); $('fade').classList.add('on');
   setTimeout(() => {
-    G.cash = Math.max(0, G.cash - fine); G.heat = 0; G.escapeT = G.bustT = 0; police.clear();
+    G.cash = Math.max(0, G.cash - fine); G.heat = 0; G.escapeT = G.bustT = 0; police.clear(); army.clear();
     walker.place(walker.x, walker.z, walker.a); if (G.foot) { G.foot = false; player.parked = false; where = where || G.safe; } walker.mesh.visible = false; // back in your car
     if (player !== own) { player.dispose(scene); parked = parked.filter(c => c !== own); player = own; own.parked = false; where = where || G.safe; if (tEl) tEl.root.classList.remove('jet'); } // whatever you'd taken is gone, and your own car is back
     if (own.wreck) { scene.remove(own.mesh); own.mesh.userData.free(); own.mesh = makeCarMesh('sports', '#848a91'); scene.add(own.mesh); own.wreck = false; } // burnt out, so you get a new one
@@ -524,7 +526,7 @@ function frame(now) {
 }
 
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const allCars = () => [player, ...parked, ...street.cars(), ...airbase.near, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car), ...missions.gangs.list.map(c => c.car)];
+const allCars = () => [player, ...parked, ...street.cars(), ...airbase.near, ...traffic.list.map(t => t.car), ...police.list.map(c => c.car), ...missions.gangs.list.map(c => c.car), ...(army ? army.helis : [])];
 const tEl = touch ? { root: $('touch'), door: $('tDoor') } : null;
 function step(dt) {
   G.t += dt;
@@ -581,24 +583,25 @@ function step(dt) {
   const f = focus(), g = G.inside ? G.inside.out : f; // g: where you are as far as the street is concerned
   const blockers = police.list.map(c => c.car).concat(player.alt > 2 ? [] : player, parked, missions.gangs.list.map(c => c.car), people.onRoad(), G.foot && C.roadAt(walker.x, walker.z, 0) ? [walker] : []);
   traffic.now = G.t; traffic.update(dt, g, blockers);
-  police.update(dt, g, G.heat);
+  army.update(dt); police.update(dt, g, G.heat);
   for (const h of collideAll([player, ...parked, ...street.cars(), ...airbase.near], traffic, { list: police.list.concat(missions.gangs.list) })) {
+    const tank = [h.a, h.b].find(c => c.tank && c.hp > 0), other = tank === h.a ? h.b : h.a; if (tank && other !== player && h.impact > 1) arms.hurtCar(other, (h.impact - 1) * 10, null, null, true); // a tank goes through whatever is in its way
     if (h.a !== player) continue;
-    if (h.impact > 3) { player.hp -= (h.impact - 3) * 2.4; sound.knock(h.impact); }
+    if (h.impact > (tank ? 1 : 3)) { player.hp -= tank ? Math.min(45, (h.impact - 1) * 4) : (h.impact - 3) * 2.4; sound.knock(h.impact); }
     if (h.b.type === 'bike' && h.impact > 4 && h.traffic && h.b.mesh.userData.rider.visible) { // the rider comes off
       traffic.take(h.b); h.b.rolling = true; parked.push(h.b); trimParked(); people.driverOut(h.b, 'Wah lau!'); const p = people.list[people.list.length - 1]; people.hurt(p, 60, player.vx * .4, player.vz * .4); if (!G.foot && h.fault > 1) crime(1, 'You knocked a rider down.');
     }
     if (player.type === 'bike' && !G.foot && !G.busy && h.impact > 7) fallOff(h.impact);
     if (!G.foot) { missions.hit(h.b, h.impact); missions.bump(h.impact); trade.bump(h.impact); }
     if (G.foot || h.fault <= 1 || h.b.gang || h.b === missions.mark) continue; // they hit you, nobody's driving, or it's a story car you're meant to ram: no blame
-    if (h.b.type === 'police' && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; G.heatN = 1; addHeat(1, 'You rammed a police car.'); }
+    if ((h.b.type === 'police' || tank) && h.impact > 2 && G.heatCd <= 0 && !G.busy) { G.heatCd = 2; G.heatN = 1; addHeat(1, tank ? 'You rammed a tank.' : 'You rammed a police car.'); }
     else if (h.impact > 7 && G.heat === 0 && !G.busy && traffic.list.concat(police.list).some(o => (o.police || o.active !== undefined) && Math.hypot(o.car.x - player.x, o.car.z - player.z) < 90)) addHeat(1, 'Hit-and-run in front of the police.');
   }
   for (const c of street.cars()) if (c.speed > .2 || c.hp < 100) { street.release(c); c.rolling = true; parked.push(c); trimParked(); } // knocked out of its stall
   if (!G.inside) street.update(dt, camera.position, f, !G.foot && !player.jet);
   for (const c of allCars()) { c.animate(dt); c.mesh.userData.detail(Math.hypot(c.x - camera.position.x, c.z - camera.position.z)); }
   spray.update(dt, allCars(), camera.position);
-  for (const c of [player, ...parked]) { if (c.jet) continue; c.y += (Math.max(.02, groundY(C, people.net, c.x, c.z) + .01) - c.y) * Math.min(1, dt * 10); c.mesh.userData.lamps.value = c === player && !G.foot ? 1 : 0; c.sync(); }
+  for (const c of [player, ...parked]) { if (c.jet || c.heli) continue; c.y += (Math.max(.02, groundY(C, people.net, c.x, c.z) + .01) - c.y) * Math.min(1, dt * 10); c.mesh.userData.lamps.value = c === player && !G.foot ? 1 : 0; c.sync(); }
   if (!G.foot && player.type === 'bike') walker.ride(player); for (const j of airbase.near) j.sync();
   // pedestrians: walk, wait to cross, get out of the way, or get knocked down
   const pedHit = people.update(dt, g.x, g.z, allCars(), G.foot ? null : player, G.foot ? walker : null);
@@ -610,11 +613,11 @@ function step(dt) {
   if (G.heat === 0 && !G.busy && !G.foot && !high && player.speed > 100 / 3.6 && traffic.list.some(t => t.police && Math.hypot(t.car.x - player.x, t.car.z - player.z) < 45)) addHeat(1, `Caught doing ${Math.round(player.speed * 3.6)} km/h.`);
   // police pressure, escape and arrest
   if (G.heat > 0 && !G.busy) {
-    const active = police.list.filter(c => c.active);
+    const active = police.list.filter(c => c.active && !c.tank);
     G.spawnT -= dt;
     if (active.length < Math.min(Q.police, G.heat + 1) && G.spawnT <= 0 && !high && !airbase.in) { G.spawnT = 2; police.spawnNear(f.x, f.z, traffic.spawnEdges); }
     const near = active.reduce((m, c) => Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)), 1e9);
-    G.escapeT = near > 240 || high ? G.escapeT + dt * (high ? .6 : 1) : 0;
+    G.escapeT = !army.sees() && (high || Math.min(near, ...army.tanks.map(c => Math.hypot(c.car.x - f.x, c.car.z - f.z))) > 240) ? G.escapeT + dt * (high ? .6 : 1) : 0;
     if (G.escapeT > 10) { G.escapeT = 0; G.heat--; if (G.heat === 0) { hud.banner('LOST THEM', 'Heat is off.', 2.5); for (const c of police.list) c.active = false; } }
     G.bustT = near < 10 && !high && arms.hot < 57 && (G.foot || player.speed < 1.5) ? G.bustT + dt : Math.max(0, G.bustT - dt); // on foot, a police car alongside you is enough, unless you've fired in the last 3 seconds
     if (G.bustT > 2.5) { const had = trade.seized(); setback('KENA CAUGHT', `The police took 10% of your cash${had ? ' and everything you were smuggling' : ''}.`, Math.floor(G.cash * .1)); }
@@ -668,10 +671,10 @@ function step(dt) {
   // hud and sound
   const jet = !G.foot && player.jet; sound.hum('jet', jet && !G.busy ? .10 + .20 * player.power : 0, jet ? .7 + player.v / 260 : .7, jet ? 1400 + 5200 * player.power : 1400);
   if (jet) hud.race(player.flying ? `Altitude ${Math.round(player.alt)} m${player.turning ? ' · turning back, edge of the map' : player.alt < 60 && player.up < -13 ? ' · PULL UP' : ''}` : player.v > 70 ? (touch ? 'Pull the stick down to climb' : 'Space to climb') : player.v > 3 ? `Take off at 250 km/h` : ''); else if (player.jet || G.wasJet) hud.race(''); G.wasJet = !!jet;
-  sound.update(G.foot || jet ? null : player, G.heat > 0 ? police.list.reduce((m, c) => c.active ? Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)) : m, 1e9) : 1e9, dt, !!G.inside);
+  sound.update(G.foot || jet ? null : player, G.heat > 0 ? police.list.reduce((m, c) => c.active && !c.tank ? Math.min(m, Math.hypot(c.car.x - f.x, c.car.z - f.z)) : m, 1e9) : 1e9, dt, !!G.inside);
   hud.update(G.inside ? Object.assign(g, { hp: walker.hp }) : f, G.heat, G.cash, dt);
   if (gps.update(dt, g, goal(), G.foot)) { gps.pin = null; hud.feed('You have arrived.'); }
-  hud.minimap(g, police.list, allMarks(), gps);
+  hud.minimap(g, police.list, allMarks(), gps, army.helis);
   airs.update(dt, f, { foot: G.foot, car: player, jet, inside: !!G.inside, camA: Math.atan2(camera.matrixWorld.elements[10], camera.matrixWorld.elements[8]) + Math.PI, C, people, traffic, walker });
   coach.update(dt, { quiet: G.busy || !!G.inside || !!jet || !!(race && race.on) || hud.bannerT > 0, start: G.story === 0 && !missions.cur, foot: G.foot, speed: f.speed, heat: G.heat, route: gps.pts.length > 1, hand: player.hand, air: !!walker.air, armed: arms.owned().length > 1 });
   hud.objective(race && race.on ? '' : missions.objective());

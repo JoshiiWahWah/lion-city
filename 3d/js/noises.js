@@ -38,6 +38,12 @@ function song(T) {
 export const MAKE = {
   pistol: () => bang(150, .018, .07, 5200), smg: () => bang(170, .013, .045, 5600), shotgun: () => bang(85, .034, .13, 3600), rifle: () => bang(120, .020, .085, 5000), sniper: () => bang(75, .030, .24, 3800),
   cannon: () => bang(100, .02, .06, 3000), rocket: () => peak(low(render(.9, (b, n) => { for (let i = 0; i < n; i++) b[i] = (rnd() * 2 - 1) * Math.min(1, i / 900) * Math.exp(-i / SR * 3.2); }), 1500), .8),
+  // the army: a tank's gun, a helicopter's gun, its rotor (21 slaps a second, one blade a little louder than the others) and a tank's diesel and tracks
+  tankgun: () => peak(low(render(2.6, (b, n) => { let p = 0, l = 0; for (let i = 0; i < n; i++) { const t = i / SR, w = rnd() * 2 - 1; p += (24 + 60 * Math.exp(-t * 9)) / SR * TAU; l += (w - l) * .05; b[i] = Math.tanh(Math.min(1, t / .0006) * (w * (2.2 * Math.exp(-t / .03) + .5 * Math.exp(-t / .16)) + Math.sin(p) * 1.5 * Math.exp(-t / .34) + l * 5 * Math.min(1, t / .02) * Math.exp(-t / .55))); } }), 2600), .95),
+  heligun: () => bang(88, .024, .11, 4600),
+  rotor: () => peak(low(render(4, (b, n) => { for (let k = 0; k < 84; k++) { const o = Math.round(k * n / 84), g = [1.12, .94, 1.02, .92][k % 4] * (.95 + rnd() * .1); let p = 0; for (let i = 0; i < 3300; i++) { const t = i / SR; p += (38 + 95 * Math.exp(-t * 60)) / SR * TAU; b[(o + i) % n] += g * Math.min(1, t / .0012) * (Math.sin(p) * Math.exp(-t / .024) * 1.3 + (rnd() * 2 - 1) * Math.exp(-t / .013) * .6); } } let l = 0; for (let i = 0; i < n; i++) { const t = i / SR; l += (rnd() * 2 - 1 - l) * .14; b[i] = Math.tanh(b[i] * .75 + l * .5 * (.62 + .38 * Math.cos(TAU * 21 * t)) + .035 * Math.sin(TAU * 1240 * t) + .02 * Math.sin(TAU * 1865 * t)); } }), 4200), .8),
+  tracks: () => peak(low(render(4, (b, n) => { for (let k = 0; k < 720; k++) { const o = Math.round((k + (rnd() - .5) * .1) * n / 720), j = rnd() * 2 - 1, g = 1 + .3 * j + (k % 6 ? 0 : .35); for (let i = 0; i < 1500; i++) { const t = i / SR; b[(o + i + n) % n] += g * .3 * Math.min(1, t * 1000) * (Math.sin(TAU * 58 * t) * Math.exp(-t / .026) + .75 * Math.sin(TAU * 116 * (1 + .02 * j) * t) * Math.exp(-t / .018) + .42 * Math.sin(TAU * 245 * t) * Math.exp(-t / .010)); } }
+    for (let k = 0; k < 140; k++) { const o = Math.round((k + (rnd() - .5) * .24) * n / 140), f = 420 + rnd() * 1080, d = .003 + rnd() * .007, g = .15 + rnd() * .35; for (let i = 0; i < 900; i++) { const t = i / SR; b[(o + i + n) % n] += g * (Math.sin(TAU * f * t) + .4 * (rnd() * 2 - 1)) * Math.exp(-t / d); } } for (let i = 0; i < n; i++) b[i] = Math.tanh(b[i]); }), 3800), .75),
   boom: () => peak(low(render(2.2, (b, n) => { let p = 0; for (let i = 0; i < n; i++) { const t = i / SR; p += (30 + 55 * Math.exp(-t * 9)) / SR * TAU; b[i] = Math.sin(p) * Math.exp(-t * 3) + (rnd() * 2 - 1) * (1.6 * Math.exp(-t * 7) + .4 * Math.exp(-t * 2)); } }), 900), .95),
   whoosh: () => peak(low(render(.22, (b, n) => { for (let i = 0; i < n; i++) b[i] = (rnd() * 2 - 1) * Math.sin(Math.PI * i / n) ** 2; }), 1300), .7), thud: () => bang(95, .006, .05, 900), click: () => bang(900, .002, .008, 6000),
   // a lamp post going over, a bin or a sign flying off
@@ -56,8 +62,8 @@ for (const k in TUNES) MAKE['tune_' + k] = () => song(TUNES[k]);
 
 // adds them to a CitySound: one-shots that fade with distance, and loops that follow what they belong to
 export function addNoises(S) {
-  const bufs = {}, loops = {};
-  const buf = k => { if (!bufs[k]) { const d = MAKE[k](), b = S.ctx.createBuffer(1, d.length, SR); b.getChannelData(0).set(d); bufs[k] = b; } return bufs[k]; };
+  const bufs = {}, loops = {}, made = {}; S.ready = k => { made[k] = MAKE[k](); }; // made while the game loads: a long one would stutter if it were made when first heard
+  const buf = k => { if (!bufs[k]) { const d = made[k] || MAKE[k](), b = S.ctx.createBuffer(1, d.length, SR); b.getChannelData(0).set(d); bufs[k] = b; } return bufs[k]; };
   S.once = (k, vol = .4, d = 0, rate = 1) => { // d: metres away
     if (!S.ctx || S.muted) return; const g = S.ctx.createGain(), s = S.ctx.createBufferSource(), f = S.ctx.createBiquadFilter(), far = 1 / (1 + (d / 22) ** 1.6); if (vol * far < .003) return;
     s.buffer = buf(k); s.playbackRate.value = rate * (.96 + rnd() * .08); f.type = 'lowpass'; f.frequency.value = 600 + 9000 * far; g.gain.value = vol * far; s.connect(f); f.connect(g); g.connect(S.world); s.start();

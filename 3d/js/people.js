@@ -385,9 +385,9 @@ export class Walker {
       const [hl, hw] = sizeOf(c), [lx, lz] = carLocal(c, this.x, this.z), px = hl + .32 - Math.abs(lx), pz = hw + .32 - Math.abs(lz); if (c.alt > 2) continue;
       if (px <= 0 || pz <= 0) continue;
       const ca = Math.cos(c.a), sa = Math.sin(c.a);
-      // pushed out the shortest way; lying down, you're shoved aside, not pushed along ahead of the car
-      let nx2, nz2; if (px < pz && this.down <= 0) { const s = Math.sign(lx) || 1; nx2 = ca * s; nz2 = sa * s; this.x += nx2 * px; this.z += nz2 * px; }
-      else { const s = Math.sign(lz) || 1; nx2 = -sa * s; nz2 = ca * s; this.x += nx2 * pz; this.z += nz2 * pz; }
+      // pushed out the shortest way that isn't through a wall; lying down, you're shoved aside, not pushed along ahead of the car
+      const sx = Math.sign(lx) || 1, sz = Math.sign(lz) || 1, ways = [[px, ca * sx, sa * sx], [pz, -sa * sz, ca * sz]]; if (px >= pz || this.down > 0) ways.reverse(); ways.push([2 * hw + .64 - pz, sa * sz, -ca * sz], [2 * hl + .64 - px, -ca * sx, -sa * sx]);
+      const [push, nx2, nz2] = ways.find(([d, x, z]) => C.ray(this.x, this.z, x, z, d + .2) >= d + .2) || ways[0]; this.x += nx2 * push; this.z += nz2 * push;
       const rs = Math.hypot(c.vx - this.vx, c.vz - this.vz), toward = (this.x - c.x) * c.vx + (this.z - c.z) * c.vz > 0;
       if (rs > 3 && toward && this.down <= 0) { // thrown clear to the side; the car takes a knock too
         const sd = Math.sign(lz) || 1; hit = Math.max(hit, rs); this.knock(c.vx * .5 - sa * sd * 4, c.vz * .5 + ca * sd * 4, 1.4); c.vx *= .8; c.vz *= .8;

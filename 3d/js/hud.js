@@ -52,7 +52,7 @@ export class Hud {
     return this.tile = { ...this.drawMap(.5, [p.x - 750, p.z - 750, p.x + 750, p.z + 750], t && t.cv), cx: p.x, cz: p.z };
   }
   // marks: [{x, z, c, l}]: markers past the edge sit on the rim, pointing the way
-  minimap(player, police, marks, gps) {
+  minimap(player, police, marks, gps, helis) {
     const g = this.mctx, W = this.mini.width, H = this.mini.height, { cv, S, x0, z0 } = this.local(player);
     const zoom = (player.jet ? .75 : 1.15 - Math.min(.45, player.speed / 90)) * W / 180;
     g.save(); g.clearRect(0, 0, W, H); g.beginPath(); g.arc(W / 2, H / 2, W / 2, 0, 7); g.clip();
@@ -61,7 +61,8 @@ export class Hud {
     g.drawImage(cv, -(player.x - x0) * S, -(player.z - z0) * S);
     if (gps) gps.draw(g, (x, z) => [(x - player.x) * S, (z - player.z) * S], 5.5 / zoom, player, q => Math.abs(q[0] - player.x) + Math.abs(q[1] - player.z) < 900);
     const dot = (x, z, col, r) => { g.fillStyle = col; g.beginPath(); g.arc((x - player.x) * S, (z - player.z) * S, r / zoom, 0, 7); g.fill(); };
-    for (const c of police) dot(c.car.x, c.car.z, Math.floor(performance.now() / 250) % 2 ? '#ff3b3b' : '#3b7bff', 4.5);
+    for (const c of police) if (c.tank) { g.fillStyle = '#ff3b3b'; g.save(); g.translate((c.car.x - player.x) * S, (c.car.z - player.z) * S); g.rotate(c.car.a); g.fillRect(-5.5 / zoom, -5.5 / zoom, 11 / zoom, 11 / zoom); g.restore(); } else dot(c.car.x, c.car.z, Math.floor(performance.now() / 250) % 2 ? '#ff3b3b' : '#3b7bff', 4.5);
+    for (const h of helis) { g.save(); g.translate((h.x - player.x) * S, (h.z - player.z) * S); g.rotate(performance.now() / 160); g.strokeStyle = '#ff3b3b'; g.lineWidth = 3 / zoom; for (const [x, z] of [[7.5, 0], [0, 7.5]]) { g.beginPath(); g.moveTo(-x / zoom, -z / zoom); g.lineTo(x / zoom, z / zoom); g.stroke(); } g.restore(); } // the turning cross of a rotor
     g.restore();
     const rot = -Math.PI / 2 - player.a, cr = Math.cos(rot), sr = Math.sin(rot), R = W / 2 - 9;
     for (const m of marks) {

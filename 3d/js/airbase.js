@@ -66,6 +66,7 @@ export class Airbase {
     const em = new THREE.InstancedMesh(new THREE.SphereGeometry(.17, 6, 4).translate(0, .3, 0), new THREE.MeshBasicMaterial({ fog: false }), E.length), col = new THREE.Color(); E.forEach(([x, z, c], i) => { em.setMatrixAt(i, M.makeTranslation(x, 0, z)); em.setColorAt(i, col.setRGB(...c)); if (i % 2 === 0) this.lights.push([x, z, c[0] * .06, c[1] * .06, c[2] * .06]); }); em.computeBoundingSphere(); root.add(em);
     this.G.places.push({ x: GATE[0], z: GATE[1], l: 'F', c: '#9fd0ff', quiet: true, n: 'Paya Lebar Air Base gate' });
   }
+  posts(f) { return [[60, 170], [660, 200], [420, 60], [700, 118], [20, 60], [560, 300], [900, 118], [1500, 60], [2500, 60], [3500, 60]].map(q => this.at(...q)).filter(([x, z]) => { const r = Math.hypot(x - f.x, z - f.z); return r > 110 && r < 420; }); } // where guards set out from
   roof(s0, d0, s1, d1, h) { this.C.buildings.push({ rings: [[this.at(s0, d0), this.at(s1, d0), this.at(s1, d1), this.at(s0, d1)]], h, mh: 0 }); } // for whatever flies over, and the maps
   stock() { for (const [s, d] of this.spots) { const [x, z] = this.at(s, d); if (this.jets.some(j => Math.hypot(j.x - x, j.z - z) < 25)) continue; const j = new Jet(this.scene); j.parked = true; j.place(x, z, this.dir - Math.PI / 2); this.jets.push(j); } } // a missing jet is replaced once you're far away
   take(j) { const i = this.jets.indexOf(j); if (i >= 0) this.jets.splice(i, 1); this.near = this.near.filter(o => o !== j); return i >= 0; }
@@ -77,7 +78,7 @@ export class Airbase {
     if (now && !this.in && !G.busy && G.heat < 5) this.api.addHeat(5 - G.heat, 'You broke into the air base!'); this.in = now;
     // guards: patrol cars that start inside the base and drive straight at you across the open ground
     for (const c of this.police.list) { c.direct = now && inside(c.car.x, c.car.z, F); c.vmax = c.direct ? 16 : 0; } if (!now || G.busy) return; G.escapeT = 0;
-    if ((this.guard = (this.guard ?? 3) - dt) < 0) { this.guard = 7; if (this.police.list.filter(c => c.active && c.direct).length < 3) { const L = [[60, 170], [660, 200], [420, 60], [700, 118], [20, 60], [560, 300], [900, 118], [1500, 60], [2500, 60], [3500, 60]].map(q => this.at(...q)).filter(([x, z]) => { const r = Math.hypot(x - f.x, z - f.z); return r > 110 && r < 420; }); if (L.length) this.api.guard(...L[Math.floor(rand() * L.length)]); } }
+    if ((this.guard = (this.guard ?? 3) - dt) < 0) { this.guard = 7; if (this.police.list.filter(c => c.active && c.direct && !c.tank).length < 3) { const L = this.posts(f); if (L.length) this.api.guard(...L[Math.floor(rand() * L.length)]); } }
   }
 }
 class Builder2 { // flat-shaded coloured triangles

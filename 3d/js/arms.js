@@ -79,30 +79,38 @@ export class Arms {
   cycle(d) { const L = this.owned(); this.select(L[(L.indexOf(this.G.arm) + d + L.length) % L.length]); }
 
   // what you'd hit in this direction: the person or car nearest the line. slack: how far off the line still counts (radians)
-  target(x, z, yaw, range, slack) {
+  // Aiming (tilt: how far up), a helicopter counts only where you point; from the hip it counts like anything else
+  target(x, z, yaw, range, slack, tilt = null, y0 = 1.36) {
     let best = null; const hx = Math.cos(yaw), hz = Math.sin(yaw), mine = this.api.player();
     const see = (o, r, bonus, y) => {
       const dx = o.x - x, dz = o.z - z, d = Math.hypot(dx, dz); if (d > range || d < .3) return;
       const off = Math.max(0, Math.abs(wrap(Math.atan2(dz, dx) - yaw)) - Math.atan2(r, d)); if (off > slack) return;
       const score = off * 60 + d * .35 - bonus; if (best && score >= best.score) return;
-      if (this.C.ray(x, z, dx / d, dz / d, d) < d - 2.4) return; best = { o, d, score, y, r };
+      if (o.heli ? tilt !== null && Math.abs(Math.atan2(y - y0, d) - tilt) > slack + 2 / d || !this.sight(x, y0, z, o.x, y, o.z) : tilt > .2 || this.C.ray(x, z, dx / d, dz / d, d) < d - 2.4) return; best = { o, d, score, y, r };
     };
     for (const p of this.people.list) if (!p.out && p.state !== 'down') see(p, .4, 0, 1.15);
-    for (const c of this.api.cars()) if (c !== mine && c.hp > 0) { const foe = c.gang || (c.type === 'police' && this.G.heat > 0); see(c, 1.1, foe ? 25 : -14, .8); }
+    for (const c of this.api.cars()) if (c !== mine && c.hp > 0) { const foe = c.gang || (c.type === 'police' && this.G.heat > 0) || (c.tank && this.now.kind === 'rocket'); if (c.heli) { if (this.now.kind !== 'melee') see(c, 1.6, 10, c.alt + 1.7); } else see(c, 1.1, foe ? 25 : -14, c.tank ? 1.3 : .8); }
     return best;
   }
-  // a straight shot: the first thing it meets. Returns { d, p, car }
-  trace(x, y, z, dx, dy, dz, range) {
-    const flat = Math.hypot(dx, dz) || 1e-6, ux = dx / flat, uz = dz / flat, rise = dy / flat; let far = this.C.ray(x, z, ux, uz, range * flat), hit = { d: far };
+  // metres along the ground (ux, uz) to the first wall or roof a line that starts y up and climbs by rise a metre meets, or max
+  wall(x, y, z, ux, uz, rise, max) {
+    const C = this.C; let s = y > 8 ? 0 : C.ray(x, z, ux, uz, max); if (s >= max) return max; // from up high it may meet a roof before any wall
+    if (y <= 8 && y + rise * s < Math.max(3, C.topAt(x + ux * (s + .4), z + uz * (s + .4)))) return s;
+    for (s += .4; s < max; s += 1.5) if (y + rise * s < C.topAt(x + ux * s, z + uz * s)) return s; return max;
+  }
+  sight(x, y, z, tx, ty, tz) { const d = Math.hypot(tx - x, tz - z); return d < .5 || this.wall(x, y, z, (tx - x) / d, (tz - z) / d, (ty - y) / d, d) >= d; } // nothing stands between?
+  // a straight shot: the first thing it meets. Returns { d, p, car }. foe: whose shot it is if not yours: it can hit you (me) and the car you're in, and misses people passing by
+  trace(x, y, z, dx, dy, dz, range, foe) {
+    const flat = Math.hypot(dx, dz) || 1e-6, ux = dx / flat, uz = dz / flat, rise = dy / flat; let far = this.wall(x, y, z, ux, uz, rise, range * flat), hit = { d: far };
     if (rise < -1e-4) { const g = (y - .05) / -rise; if (g < far) hit = { d: far = g, ground: true }; }
-    if (rise > 0) { const wall = far; if (wall < range * flat && y + rise * wall > this.C.topAt(x + ux * (wall + .4), z + uz * (wall + .4))) far = hit.d = range * flat; } // over the roof
-    for (const p of this.people.list) { if (p.out || Math.abs(p.x - x) > range || Math.abs(p.z - z) > range) continue; const rx = p.x - x, rz = p.z - z, t = rx * ux + rz * uz; if (t < .1 || t > far || Math.abs(rx * uz - rz * ux) > .34) continue; const h = y + rise * t; if (h < 0 || h > (p.fall > .5 ? .6 : 1.85)) continue; far = t; hit = { d: t, p }; }
-    const mine = this.api.player();
+    for (const p of foe ? [] : this.people.list) { if (p.out || Math.abs(p.x - x) > range || Math.abs(p.z - z) > range) continue; const rx = p.x - x, rz = p.z - z, t = rx * ux + rz * uz; if (t < .1 || t > far || Math.abs(rx * uz - rz * ux) > .34) continue; const h = y + rise * t; if (h < 0 || h > (p.fall > .5 ? .6 : 1.85)) continue; far = t; hit = { d: t, p }; }
+    const mine = this.api.player(), w = this.walker; if (foe && this.G.foot && !this.G.inside) { const rx = w.x - x, rz = w.z - z, t = rx * ux + rz * uz, h = y + rise * t - w.y; if (t > .1 && t < far && Math.abs(rx * uz - rz * ux) < .34 && h > 0 && h < (w.fall > .5 ? .6 : 1.85)) { far = t; hit = { d: t, me: true }; } }
     for (const c of this.api.cars()) {
-      if (c === mine && !this.G.foot) continue; const rx = c.x - x, rz = c.z - z; if (Math.abs(rx) > range + 4 || Math.abs(rz) > range + 4) continue;
+      if (c === foe || (c === mine && !this.G.foot && !foe)) continue; const rx = c.x - x, rz = c.z - z; if (Math.abs(rx) > range + 4 || Math.abs(rz) > range + 4) continue;
       const ca = Math.cos(c.a), sa = Math.sin(c.a), ox = -(rx * ca + rz * sa), oz = rx * sa - rz * ca, vx = ux * ca + uz * sa, vz = -ux * sa + uz * ca, [hl, hw] = c.spec.box || [2.3, .95]; let t0 = .1, t1 = far;
       for (const [o, v, h] of [[ox, vx, hl], [oz, vz, hw]]) { if (Math.abs(v) < 1e-6) { if (Math.abs(o) > h) t1 = -1; continue; } const a = (-h - o) / v, b = (h - o) / v; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
-      if (t0 > t1 || t0 >= far) continue; const h = y + rise * t0 - (c.y || 0); if (h < 0 || h > (c.spec.tall || 1.5)) continue; far = t0; hit = { d: t0, car: c };
+      const base = c.alt > 2 ? c.alt : c.y || 0, top = c.spec.tall || 1.5; if (Math.abs(rise) > 1e-6) { const a = (base - y) / rise, b = (base + top - y) / rise; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } else if (y < base || y > base + top) continue; // and in height
+      if (t0 > t1 || t0 >= far) continue; far = t0; hit = { d: t0, car: c, me: c === mine && !this.G.foot };
     }
     return { ...hit, x: x + ux * hit.d, y: y + rise * hit.d, z: z + uz * hit.d, ux, uz };
   }
@@ -110,22 +118,27 @@ export class Arms {
     if (h.p) { const down = this.people.hurt(h.p, dmg, h.ux * 3, h.uz * 3); this.api.crime(down ? 2 : 1, down ? 'You put someone in hospital.' : 'You attacked someone.'); }
     else if (h.car) this.hurtCar(h.car, dmg, h);
   }
-  hurtCar(car, dmg, h) {
+  // how: blast, jet (its cannon) or neither. foe: not your doing, so nobody blames you
+  hurtCar(car, dmg, h, how, foe) {
     if (car.wreck) return;
+    if (car.tank || car.heli) { // armour: bullets do nothing to a tank
+      if (foe || car.hp <= 0) return; car.hp -= dmg * .42 * (car.tank ? how === 'blast' ? .37 : how ? .25 : 0 : how ? 1 : .40); if (h) this.flash.spot(h.x, h.y, h.z, .28, .09, 5); this.api.crime(2, 'You shot at the army.');
+      if (car.hp <= 0 && car.tank) { car.wreck = true; this.due.push({ t: .15, x: car.x, z: car.z, y: 1.2, r: 10.5, dmg: 130, car, foe: true }); } return;
+    }
     car.hp -= dmg * .42; this.api.hitStory(car, dmg * .5);
     if (h) this.flash.spot(h.x, h.y, h.z, .28, .09, 5);
-    if (car.type === 'police') this.api.crime(2, 'You attacked the police.'); else if (!car.gang && car !== this.api.player()) this.api.crime(1, "You're wrecking someone's car.");
+    if (foe) ; else if (car.type === 'police') this.api.crime(2, 'You attacked the police.'); else if (!car.gang && car !== this.api.player()) this.api.crime(1, "You're wrecking someone's car.");
     const t = this.traffic.list.find(o => o.car === car);
     if (t) { if (car.hp < 55 && !t.police && car.spec.seats !== 1) { this.traffic.take(car); car.rolling = true; this.api.park(car); this.people.driverOut(car, 'Siao ah?!'); } else t.vmax = Math.max(t.vmax, 24); }
-    if (car.hp <= 0) { car.wreck = true; this.due.push({ t: .15, x: car.x, z: car.z, y: .7, r: 7.5, dmg: 130, car }); }
+    if (car.hp <= 0) { car.wreck = true; this.due.push({ t: .15, x: car.x, z: car.z, y: .7, r: 7.5, dmg: 130, car, foe }); }
   }
-  explode(x, y, z, r, dmg, car) {
-    const f = this.flash; f.spot(x, y + .6, z, r * .5, .5, 7, r * 1.1); f.spot(x, y + 1.6, z, r * .4, .8, 3.2, r * .9, [1, .45, .15]);
+  explode(x, y, z, r, dmg, car, foe, met) { // car: what blew up. foe: not your doing. met: the car a rocket hit
+    const f = this.flash, g = foe ? Math.min(1, Math.max(.22, Math.hypot(this.camera.position.x - x, this.camera.position.z - z) / 20)) : 1; f.spot(x, y + .6, z, r * .5, .5, 7 * g, r * 1.1); f.spot(x, y + 1.6, z, r * .4, .8, 3.2 * g, r * .9, [1, .45, .15]); // g: a shell beside you doesn't turn the whole screen white
     for (let i = 0; i < 14; i++) { const a = rand() * 6.28, v = rand() * 5; this.spray.add(x + Math.cos(a) * r * .15, y + .5 + rand(), z + Math.sin(a) * r * .15, Math.cos(a) * v, 1.5 + rand() * 3, Math.sin(a) * v, 1.1, 2.6 + rand() * 2, 1.4 + rand() * 1.4, .75, 1.2); }
-    const me = this.G.foot ? this.walker : this.api.player(), dm = Math.hypot(me.x - x, me.z - z), k = (d, R) => Math.max(0, 1 - d / R); this.sound.once('boom', .85, dm); this.shake = Math.max(this.shake || 0, k(dm, 45) * .5);
+    const me = this.G.foot ? this.walker : this.api.player(), up = (h, lo = 0) => Math.max(0, Math.abs(y - lo - h) - h - .3), dm = Math.hypot(me.x - x, me.z - z, up(.9, this.G.foot ? me.y : me.alt || 0)), k = (d, R) => Math.max(0, 1 - d / R); this.sound.once('boom', .85, dm); this.shake = Math.max(this.shake || 0, k(dm, 45) * .5);
     this.people.scare(x, z, 70);
-    for (const p of this.people.list) { const d = Math.hypot(p.x - x, p.z - z); if (d < r && !p.out) this.people.hurt(p, 200 * k(d, r) + 20, (p.x - x) / (d || 1) * 7, (p.z - z) / (d || 1) * 7); }
-    for (const c of this.api.cars()) { const d = Math.hypot(c.x - x, c.z - z); if (c === car || d > r + 1.5) continue; const q = k(d, r + 1.5); c.vx += (c.x - x) / (d || 1) * 8 * q; c.vz += (c.z - z) / (d || 1) * 8 * q; if (c === this.api.player() && !this.G.foot) c.hp -= dmg * q * .55; else this.hurtCar(c, dmg * q * 2.4); }
+    for (const p of this.people.list) { const d = Math.hypot(p.x - x, p.z - z, up(.9)); if (d < r && !p.out) this.people.hurt(p, 200 * k(d, r) + 20, (p.x - x) / (d || 1) * 7, (p.z - z) / (d || 1) * 7); }
+    for (const c of this.api.cars()) { const d = c === met ? 0 : Math.hypot(c.x - x, c.z - z, up((c.spec.tall || 1.5) / 2, c.alt || 0)); if (c === car || d > r + 1.5) continue; const q = c.tank ? Math.min(.68, k(d, r + 1.5)) : k(d, r + 1.5); if (c.tank || c.heli) { this.hurtCar(c, dmg * q * 2.4, null, 'blast', foe); continue; } c.vx += (c.x - x) / (d || 1) * 8 * q; c.vz += (c.z - z) / (d || 1) * 8 * q; if (c === this.api.player() && !this.G.foot) c.hp -= dmg * q * .55; else this.hurtCar(c, dmg * q * 2.4 * (foe && this.police.list.some(o => o.car === c) ? .2 : 1), null, 'blast', foe); } // the army doesn't blow up its own
     if (this.G.foot && dm < r) { this.api.hurt(75 * k(dm, r)); this.walker.knock((me.x - x) / (dm || 1) * 6, (me.z - z) / (dm || 1) * 6, 1.6); }
     if (car) { // a burnt-out shell stays behind
       this.api.wreck(car); car.vx = car.vz = 0;
@@ -153,19 +166,19 @@ export class Arms {
     this.model(dt);
     // rockets in the air
     for (const r of this.rockets) {
-      const n = 4; for (let i = 0; i < n && !r.gone; i++) { const s = r.v * dt / n, h = this.trace(r.x, r.y, r.z, r.dx, r.dy, r.dz, s + .3); if (h.d < s || h.p || h.car || (r.far -= s) < 0) { r.gone = true; this.explode(h.x, Math.max(.2, h.y), h.z, 9, 170); this.api.crime(3, 'Explosion reported.'); break; } r.x += r.dx * s; r.y += r.dy * s; r.z += r.dz * s; }
-      r.m.position.set(r.x, r.y, r.z); r.puff = (r.puff || 0) + dt * 40; while (r.puff > 1) { r.puff--; this.spray.add(r.x, r.y, r.z, 0, .3, 0, .22, 1.1, .9, .5, 1); } this.flash.spot(r.x - r.dx * .5, r.y, r.z - r.dz * .5, .7, .04, 4); if (r.gone) this.scene.remove(r.m);
+      const n = 4; for (let i = 0; i < n && !r.gone; i++) { const s = r.v * dt / n, h = this.trace(r.x, r.y, r.z, r.dx, r.dy, r.dz, s + .3, r.foe); if (h.d < s * Math.hypot(r.dx, r.dz) || h.p || h.car || h.me || (r.far -= s) < 0) { r.gone = true; this.explode(h.x, Math.max(.2, h.y), h.z, r.r || 9, r.dmg || 170, null, r.foe, h.car); if (!r.foe) this.api.crime(3, 'Explosion reported.'); break; } r.x += r.dx * s; r.y += r.dy * s; r.z += r.dz * s; }
+      r.m.position.set(r.x, r.y, r.z); r.puff = (r.puff || 0) + dt * 40; while (r.puff > 1) { r.puff--; this.spray.add(r.x, r.y, r.z, 0, .3, 0, .22, 1.1, .9, .5, 1.1); } this.flash.spot(r.x - r.dx * .5, r.y, r.z - r.dz * .5, .7, .04, 4); if (r.gone) this.scene.remove(r.m);
     }
     this.rockets = this.rockets.filter(r => !r.gone);
-    for (const e of this.due) if ((e.t -= dt) <= 0) this.explode(e.car ? e.car.x : e.x, e.y, e.car ? e.car.z : e.z, e.r, e.dmg, e.car); this.due = this.due.filter(e => e.t > 0);
+    for (const e of this.due) if ((e.t -= dt) <= 0) this.explode(e.car ? e.car.x : e.x, e.y, e.car ? e.car.z : e.z, e.r, e.dmg, e.car, e.foe); this.due = this.due.filter(e => e.t > 0);
     this.shootBack(dt); this.flash.update(dt);
   }
   cannon(p) { // the jet's gun: straight ahead, down to the first roof or the ground
-    this.cool = .07; this.hot = 60; const cp = Math.cos(p.pitch), dx = Math.cos(p.a) * cp, dy = Math.sin(p.pitch), dz = Math.sin(p.a) * cp, x = p.x + dx * 7.5, y = p.alt + 1.8 + dy * 7.5, z = p.z + dz * 7.5; let s = 4, hx = 0, hy = 0, hz = 0, hit = false;
-    for (; s < 1100 && !hit; s += 5) { hx = x + dx * s; hy = y + dy * s; hz = z + dz * s; hit = hy < .3 || this.C.topAt(hx, hz) > hy || (hy < 3.4 && this.api.cars().some(c => c !== p && Math.hypot(c.x - hx, c.z - hz) < 2.8)); }
+    this.cool = .07; this.hot = 60; const cp = Math.cos(p.pitch), dx = Math.cos(p.a) * cp, dy = Math.sin(p.pitch), dz = Math.sin(p.a) * cp, x = p.x + dx * 7.5, y = p.alt + 1.8 + dy * 7.5, z = p.z + dz * 7.5; let s = 4, hx = 0, hy = 0, hz = 0, hit = false, air = null; const flying = this.api.cars().filter(c => c.heli && c.alt > 2);
+    for (; s < 1100 && !hit; s += 5) { hx = x + dx * s; hy = y + dy * s; hz = z + dz * s; air = flying.find(c => Math.hypot(c.x - hx, c.alt + 1.7 - hy, c.z - hz) < 3.4); hit = !!air || hy < .3 || this.C.topAt(hx, hz) > hy || (hy < 3.4 && this.api.cars().some(c => c !== p && Math.hypot(c.x - hx, c.z - hz) < 2.8)); }
     this.flash.line(x, y, z, hx, hy, hz); this.flash.spot(x, y, z, .9, .05, 6); this.sound.once('cannon', .3); if (!hit) return;
-    this.flash.spot(hx, Math.max(.4, hy), hz, 1.6, .12, 6, 6); this.people.scare(hx, hz, 45); if (hy > 5) return;
-    for (const c of this.api.cars()) if (c !== p && Math.hypot(c.x - hx, c.z - hz) < 3.6) this.hurtCar(c, 60); for (const q of this.people.list) if (!q.out && q.state !== 'down' && Math.hypot(q.x - hx, q.z - hz) < 2.4) this.strike({ p: q, ux: dx, uz: dz }, 60);
+    this.flash.spot(hx, Math.max(.4, hy), hz, 1.6, .12, 6, 6); this.people.scare(hx, hz, 45); if (air) this.hurtCar(air, 60, null, 'jet'); if (hy > 5) return;
+    for (const c of this.api.cars()) if (c !== p && Math.hypot(c.x - hx, c.z - hz) < 3.6) this.hurtCar(c, 60, null, 'jet'); for (const q of this.people.list) if (!q.out && q.state !== 'down' && Math.hypot(q.x - hx, q.z - hz) < 2.4) this.strike({ p: q, ux: dx, uz: dz }, 60);
     this.api.crime(3, 'A stolen jet opened fire!');
   }
   melee(A, yaw, aim) {
@@ -178,8 +191,8 @@ export class Arms {
   }
   shoot(A, x, y, z, yaw, pitch, aim, slack) {
     const G = this.G, foot = G.foot; this.cool = A.every; this.fired = true; this.kick = 1; G.arms[G.arm]--; this.hot = 60;
-    const t = this.scoped ? null : this.target(x, z, yaw, A.range, slack ?? (aim ? .045 : this.touch ? .5 : .26)); let a = yaw, p = pitch;
-    if (t) { a = Math.atan2(t.o.z - z, t.o.x - x); p = Math.atan2(t.y - y + (t.o.y || 0) * .5, t.d); if (foot) this.walker.a = a; } else if (!aim) p = 0;
+    const t = this.scoped ? null : this.target(x, z, yaw, A.range, slack ?? (aim ? .045 : this.touch ? .5 : .26), aim ? pitch : null, y); let a = yaw, p = pitch;
+    if (t) { const lead = t.o.heli && A.kind === 'rocket' ? t.d / 62 : 0; a = Math.atan2(t.o.z + t.o.vz * lead - z, t.o.x + t.o.vx * lead - x); p = Math.atan2(t.y - y + (t.o.heli ? t.o.vy * lead : (t.o.y || 0) * .5), t.d); if (foot) this.walker.a = a; } else if (!aim) p = 0;
     const m = foot ? this.muzzle(a) : [x + Math.cos(a) * 1.4, y, z + Math.sin(a) * 1.4]; this.sound.once(A.snd, A.kind === 'rocket' ? .4 : .5); this.flash.spot(...m, A.kind === 'gun' ? .55 : .8, .05, 6);
     if (A.kind === 'rocket') { const c = Math.cos(p), r = { x: m[0], y: m[1], z: m[2], dx: Math.cos(a) * c, dy: Math.sin(p), dz: Math.sin(a) * c, v: 62, far: A.range, m: armRocket() }; r.m.rotation.set(0, -a, p, 'YXZ'); this.scene.add(r.m); this.rockets.push(r); }
     else for (let i = 0; i < (A.pellets || 1); i++) {
@@ -194,7 +207,7 @@ export class Arms {
   shootBack(dt) {
     const G = this.G; if (this.hot <= 0 || G.heat < 2 || G.busy) return; const foot = G.foot, me = foot ? this.walker : this.api.player(); if (me.alt > 8) return;
     for (const c of this.police.list) {
-      if (!c.active || c.car.hp <= 0 || (c.gun = (c.gun ?? 1.2) - dt) > 0) continue; const dx = me.x - c.car.x, dz = me.z - c.car.z, d = Math.hypot(dx, dz); if (d > 42 || d < 2) continue;
+      if (c.tank || !c.active || c.car.hp <= 0 || (c.gun = (c.gun ?? 1.2) - dt) > 0) continue; const dx = me.x - c.car.x, dz = me.z - c.car.z, d = Math.hypot(dx, dz); if (d > 42 || d < 2) continue;
       c.gun = .7 + rand() * 1.1; if (this.C.ray(c.car.x, c.car.z, dx / d, dz / d, d) < d - .5) continue; const sure = rand() < (foot ? (me.speed > 3 ? .22 : .42) : .4), o = sure ? 0 : (rand() < .5 ? 1 : -1) * (.8 + rand() * 1.6);
       this.flash.line(c.car.x, 1.35, c.car.z, me.x - dz / d * o + dx / d * (sure ? 0 : 6), 1.1, me.z + dx / d * o + dz / d * (sure ? 0 : 6)); this.flash.spot(c.car.x + dx / d * 1.4, 1.35, c.car.z + dz / d * 1.4, .5, .05, 6); this.sound.once('pistol', .3, d); if (sure) this.api.hurt(foot ? 7 : 4);
     }
@@ -212,7 +225,7 @@ export class Arms {
   }
 }
 let rocketGeo = null;
-function armRocket() { rocketGeo = rocketGeo || merge([T(.035, .035, .34, 0, 0, 0, K.green, 10), T(.035, .004, .16, .25, 0, 0, K.red, 10), B(.08, .16, .006, -.15, 0, 0, K.dark), B(.08, .006, .16, -.15, 0, 0, K.dark)]); armModel('pistol'); return new THREE.Mesh(rocketGeo, mat); }
+export function armRocket() { rocketGeo = rocketGeo || merge([T(.035, .035, .34, 0, 0, 0, K.green, 10), T(.035, .004, .16, .25, 0, 0, K.red, 10), B(.08, .16, .006, -.15, 0, 0, K.dark), B(.08, .006, .16, -.15, 0, 0, K.dark)]); armModel('pistol'); return new THREE.Mesh(rocketGeo, mat); }
 
 // ------------------------------------------------------------------ the chainsaw, left in front of one of Firefly Park's trees (a different tree for each player)
 export class HiddenSaw {
